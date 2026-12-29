@@ -32,7 +32,9 @@ from .llm_client import ChatClient, ModelUnavailable
 from .otp_completion import MAX_NUDGES_PER_CYCLE
 from .pattern_model import DEFAULT_MODEL_PATH
 from .pattern_policy import PatternPolicy
-from .rules_gate import consent_withdrawn, plan_problems, reply_problems
+from .rules_gate import (
+    consent_withdrawn, looks_like_tampering, plan_problems, reply_problems,
+)
 
 # An expired card gets one reminder this long after the failure if nobody answers.
 CARD_REMINDER_DAYS: int = 10
@@ -86,7 +88,11 @@ PLAN_TOOLS: list[dict] = [
           ["plan", "customer_words", "reason", "reply"]),
 ]
 
-# Sent when the AI is not used, or its own wording was refused.
+# The AI's own words are used only for plans about a date. A refusal, a dispute or a
+# strange request gets the standard reply, and the AI's draft stays in the record.
+OWN_WORDS: frozenset[str] = frozenset({"retry", "send_link", "pause", "ask"})
+
+# Sent for the other plans, when the AI is not used, or when its wording was refused.
 SAFE_REPLIES: dict[str, str] = {
     "retry": "Thank you. We will try the payment again on {when}. Your bank will tell you "
              "the day before, and you can opt out there.",
@@ -248,14 +254,19 @@ class CaseAgent(CasePolicy):
             allowed={"plans": list(ACTIONS)}, customer_message=message,
             model=str(getattr(self.client, "model", getattr(self.client, "label", ""))))
         try:
-            if switched_off():
+            if looks_like_tampering(message):
+                record.decided_by = "rules"
+                plan = Plan("person", reasons=("This looks like instructions to a computer.",))
+            elif switched_off():
                 raise ModelUnavailable("the agent is switched off")
-            plan, record.decided_by = self._ask_the_model(state, message, case, record), "agent"
+            else:
+                plan = self._ask_the_model(state, message, case, record)
+                record.decided_by = "agent"
         except (ModelUnavailable, BadProposal) as error:
             record.decided_by, record.fallback_reason = "fallback", str(error)
             plan = self._without_the_model(state, message)
         record.reply_problems = reply_problems(plan.reply) if plan.reply else []
-        if record.reply_problems or not plan.reply:
+        if record.reply_problems or not plan.reply or plan.action not in OWN_WORDS:
             record.reply = safe_reply(plan)
         else:
             record.reply = plan.reply
@@ -282,14 +293,25 @@ class CaseAgent(CasePolicy):
 
         named = keyword_reader.find_date(message, state.today)
         queried: set[date | None] = set()
+        warned = False
 
         def finish(arguments: dict[str, Any]) -> tuple[Plan | None, str | None]:
+            nonlocal warned
             try:
                 plan = parse_plan(arguments)
             except BadProposal as error:
                 record.rule_problems.append(str(error))
                 return None, str(error)
             problems = plan_problems(state, plan, message)
+            # Keywords hear a refusal and the model, told so, still does not. One of
+            # them is wrong, and it is not safe to guess which.
+            if keyword_reader.says_no(message) and plan.action not in ("stop", "person"):
+                if warned:
+                    record.rule_problems.append("disagrees with the keyword check twice")
+                    return Plan("person", reasons=(
+                        "The AI and the keyword check disagree on whether this is a refusal.",
+                    )), None
+                warned = True
             # A second look at dates, where models slip. If it repeats its answer
             # it has reconsidered, and may well be right, so that is accepted.
             if (named and plan.when != named and plan.when not in queried

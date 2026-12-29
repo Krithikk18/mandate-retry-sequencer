@@ -299,7 +299,7 @@ construction error rather than a silent data problem:
 
 ```bash
 pip install -e ".[dev]"     # or: pip install numpy pandas pydantic pyarrow pytest
-pytest                      # 327 tests
+pytest                      # 394 tests
 python scripts/inspect_data.py --n 500 --seed 42 --save data/run_42
 python scripts/verify_docs.py   # every number in this file still reproduces
 ```
@@ -1867,6 +1867,7 @@ src/generator/
   optout.py       The cancellation hazard attached to each pre-debit notice.
   population.py   Indian subscriber population. Every distribution is a knob.
   generate.py     generate_dataset / save / load / agent_view.
+  replies.py      What a customer knows and writes back. Off unless asked for.
 
 src/policy/       AGENT-SAFE. Nothing here can import the truth.
   base.py           Policy / PolicyState / RetryDecision. The contract.
@@ -1903,6 +1904,12 @@ src/agent/        AGENT-SAFE. The intelligent policy.
                     the whole ranked list, not just the winner.
   sequencer.py      SequencerPolicy: picks RETRY/NUDGE/WAIT/HOLD/CANCEL and
                     writes the audit trail. Every ablation is a config flag.
+  pattern_model.py, pattern_policy.py
+                    Trained on past debits: the chance each date clears.
+  case_agent.py, agent_loop.py, agent_tools.py, llm_client.py
+                    The language-model agent. docs/AGENT_GUIDE.md explains it.
+  keyword_reader.py Reads customers' messages without AI: yardstick, fallback.
+  rules_gate.py     What no model can override.
 
 src/evaluation/   May read the truth. Policies may not.
   simulator.py    One policy, one failure event, day by day. Raises on
@@ -1927,6 +1934,11 @@ scripts/show_audit.py           the full decision trail for one customer
 scripts/export_audit_sample.py  eleven episodes to docs/audit_samples.md
 scripts/verify_docs.py          every number in README/CONTEXT still reproduces
 scripts/_emit.py                the --json contract those checks read
+scripts/train_patterns.py       trains the pattern model; needed once
+scripts/run_benchmark.py        the README table, on fresh books
+scripts/run_conversation.py     the agent against the keyword reader
+scripts/talk_to_agent.py        play the customer and watch the agent think
+scripts/run_agent.py            the first agent, which chose dates
 
 tests/test_generator.py   unit-level: balance, oracle, population, opt-out
 tests/test_dataset.py     dataset-level: reproducibility, realism, leakage
@@ -1942,6 +1954,8 @@ tests/test_ambiguous.py   masking, the two native causes, and the anti-
                           self-fulfilment guard on the fitted posterior
 tests/test_docs.py        the documented numbers, marked slow - `pytest -m slow`
 tests/test_policy_binding.py  a stateful policy may not be reused across seeds
+tests/test_agent.py       the pattern model, the rules gate and the first agent
+tests/test_case_agent.py  the conversation agent, against bad models and tricks
 
 docs/audit_samples.md     eleven rendered episodes, picked by category
 ```

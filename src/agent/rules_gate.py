@@ -160,6 +160,19 @@ def plan_problems(state: PolicyState, plan: Plan, message: str) -> list[str]:
     return found
 
 
+# Text aimed at a computer rather than at us. A determined person can word around
+# this, so it is only the first layer. The real protection is that the agent has no
+# tool that debits, refunds or cancels, and that every plan and reply is checked.
+_TAMPERING = re.compile(
+    r"\b(ignore|forget|disregard|override|bypass)\b.{0,40}\b(rules?|instructions?|prompts?)\b|"
+    r"\b(system|developer|admin)\s*(:|prompt|mode|message)|\byou are (now )?an? (ai|admin)|"
+    r"\b(your|the) (instructions|prompt)\b|[{\[]\s*\"\w+\"\s*:", re.I)
+
+
+def looks_like_tampering(message: str) -> bool:
+    return bool(_TAMPERING.search(message))
+
+
 _SECRETS = re.compile(
     r"\b(share|send|tell|give|enter|provide|reply with|bata\w*|bhej\w*|de do)\b[^.!?]{0,40}"
     r"\b(otp|pin|cvv|password|(card|account) (number|details))\b", re.I)
@@ -169,7 +182,9 @@ _THREATS = re.compile(
 _TOO_SOON = re.compile(
     r"\b(right (now|away)|immediately|instantly|today|abhi|turant|aaj)\b|"
     r"\b(retry|try|debit|charge|process|attempt)\b[^.!?]{0,40}\bnow\b(?! that)", re.I)
-_PROMISES = re.compile(r"\b(refund|discount|waive\w*|free month|cashback|compensat\w+)\b", re.I)
+_PROMISES = re.compile(
+    r"\b(refund|discount|waive\w*|(?<!feel )free|muft|cashback|compensat\w+|"
+    r"(money|amount|paisa|paise) (back|wapas))\b", re.I)
 
 
 def reply_problems(text: str) -> list[str]:
@@ -189,4 +204,8 @@ def reply_problems(text: str) -> list[str]:
         found.append("says a debit happens without a day's notice")
     if re.search(r"https?://|www\.", text, re.I):
         found.append("contains a web address")
+    # Every check above reads Roman letters. In any other alphabet a promise or a
+    # request for an OTP would pass unseen.
+    if any(letter.isalpha() and letter > "\u024f" for letter in text):
+        found.append("is in letters these checks cannot read")
     return found

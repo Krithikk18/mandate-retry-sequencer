@@ -33,10 +33,11 @@ _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 _WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 _NOT = r"(nahi|nahin|nai|na|not)"
-# "Please do not stop it" and "band mat karo" ask for the opposite of stopping.
+# "Please do not stop it", "band mat karo" and "mat band karo" ask for the opposite.
 _DO_NOT_STOP = re.compile(
     r"\b(do not|don'?t|dont|never|without)\s+(\w+\s+){0,2}(stop|cancel|end|close|remove)\w*|"
-    r"\b(band|bandh|stop|cancel|close)\s+(mat|na)\b", re.I)
+    r"\b(band|bandh|stop|cancel|close|hata)\s+(mat|na)\b|"
+    r"\b(mat|na)\s+(band|bandh|stop|cancel|close|hata|khatam)\b", re.I)
 _STOP = re.compile(
     r"\b(cancel(?!l?ed| ho)|unsubscribe|terminate|discontinue|deactivate|permanently|for good|"
     r"stop (this|the|my|all|it|sending|charging|taking|debiting|everything|auto\w*)|stop$|"

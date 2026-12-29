@@ -55,6 +55,8 @@ def main() -> None:
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument("--model", default=None, help="another hosted model id")
     parser.add_argument("--audit", default="data/agent_audit.jsonl")
+    parser.add_argument("--reviews", default="data/review_queue.jsonl",
+                        help="cancellations waiting for a person")
     args = parser.parse_args()
 
     client = SavedAnswers(HostedClient(args.model)) if args.hosted else ScriptedClient()
@@ -65,7 +67,8 @@ def main() -> None:
     while left > 0:
         dataset = generate_dataset(n_customers=500, seed=seed)
         events = dataset.failure_events[:left]
-        agent = AgentPolicy.for_dataset(dataset, client, audit_path=args.audit)
+        agent = AgentPolicy.for_dataset(dataset, client, audit_path=args.audit,
+                                        review_path=args.reviews)
         for policy in (DayOfMonthThenHold(10), SequencerPolicy.for_dataset(dataset),
                        PatternPolicy.for_dataset(dataset), agent):
             row = totals.setdefault(policy.name, Counter())

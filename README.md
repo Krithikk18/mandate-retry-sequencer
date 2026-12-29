@@ -9,7 +9,7 @@ Three deciders share one interface, so they can be compared like for like:
 |---|---|---|
 | **sequencer** | hand-written formulas for payday, bank health and churn | complete; also the fallback |
 | **pattern model** | a model trained on this customer's and other customers' payment history | complete |
-| **AI agent** | a language model that calls read-only tools, then proposes an action | runs on two small hosted Nemotron models; **not yet measured against the pattern model** |
+| **AI agent** | a language model that calls read-only tools, then proposes an action | complete; **did not recover more than the pattern model** in a 40-failure test |
 
 ## Results
 
@@ -36,6 +36,9 @@ one, carries its notice and its chance of an opt-out.
 
 Rupees come from a generated book, and cost parameters are declared estimates.
 None of this shows accuracy on real customers.
+
+V1 against V2, including the AI agent's own results:
+[docs/COMPARISON.md](docs/COMPARISON.md).
 
 ## How the agent works
 
@@ -73,10 +76,9 @@ write-up says so.
 
 ## Next
 
-- Measure whether the agent beats the pattern model it reads from. If it does
-  not, this page will say so.
-- Nemotron 3 Ultra, the intended model, currently returns "not found for
-  account" for the key in use.
+- Test the agent on more failures. Forty are too few to rank it.
+- Try Nemotron 3 Ultra, the intended model, once the account can use it. It
+  currently returns "not found for account".
 
 ## Try it
 

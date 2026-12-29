@@ -27,7 +27,8 @@ The opt-out model is weak (AUC 0.62). How easily one person cancels is mostly
 unknowable from their payment history.
 
 Results on untouched books 2001-2020 are in [README.md](../README.md). The target
-of beating the day-10 rule in 16 of 20 runs was missed by one.
+of beating the day-10 rule in 16 of 20 runs was missed by one. Training again
+changes the result a little; [COMPARISON.md](COMPARISON.md) shows by how much.
 
 ## AI agent
 

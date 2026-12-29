@@ -32,6 +32,8 @@ one, carries its notice and its chance of an opt-out.
   fewer opt-outs.
 - The target set beforehand was 16 of 20 runs. The pattern model reached 15, so
   **the target was missed by one**. The oracle itself manages 17.
+- Training involves some chance. Trained twenty times, the model beat the day-10
+  rule every time, by 1.8% to 4.6% overall, and in 11 to 16 of the 20 runs.
 - Earlier versions of this page reported +67.4% over the day-2/4/7 schedule.
   That still reproduces, but the schedule is a weak opponent, because it cancels
   every mandate it fails to collect, and the monthly notices were not counted.

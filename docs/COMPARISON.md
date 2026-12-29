@@ -57,6 +57,20 @@ Against the other yardsticks on the same runs:
 V2 beat the day-10 rule in 15 of 20 runs. The target set beforehand was 16, so it
 was missed by one.
 
+**How much of this is luck?** Training holds back a random tenth of the data, so
+training again gives a slightly different model. The tables show the one that was
+fixed before the test. To see the spread, the model was trained twenty times (ten
+random splits, on scikit-learn 1.7.2 and on 1.10.0) and scored on the same runs:
+
+| | this model | all twenty trainings |
+|---|---|---|
+| money recovered, against V1 | +13.4% | +11.4% to +14.4% |
+| money recovered, against the day-10 rule | +3.7% | +1.8% to +4.6%, average +3.3% |
+| runs beating the day-10 rule | 15 of 20 | 11 to 16 of 20 |
+
+So the gain over V1 is solid. The gain over the day-10 rule is small, though every
+training showed one.
+
 ## Results with the AI agent
 
 The agent (Nemotron 3 Nano Omni 30B) is compared with a keyword reader: the same
@@ -187,6 +201,14 @@ python scripts/run_conversation.py --reading --split test --first-seed 2301 --ho
 python scripts/run_conversation.py --split test --first-seed 2301 --seeds 8 --hosted
 python scripts/run_conversation.py --tricks --hosted
 python scripts/run_agent.py --hosted --first-seed 2101 --limit 40
+```
+
+The results without the AI agent match exactly with scikit-learn 1.7.2 and numpy
+2.3.3. To see how much luck matters, train another model and score it:
+
+```
+python scripts/train_patterns.py --random-state 1 --out data/another.joblib
+python scripts/run_benchmark.py --first-seed 2001 --patterns data/another.joblib
 ```
 
 Commands with `--hosted` need `NVIDIA_API_KEY`. Hosted models can answer differently

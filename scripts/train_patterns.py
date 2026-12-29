@@ -129,6 +129,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default="data/pattern_model.joblib")
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--random-state", type=int, default=0,
+                        help="which random tenth of the debits decides when training stops")
     args = parser.parse_args()
 
     seeds = [*TRAIN_SEEDS, *VALIDATION_SEEDS]
@@ -152,10 +154,10 @@ def main() -> None:
     names = list(CLEAR_FEATURES)
     clear = HistGradientBoostingClassifier(
         learning_rate=0.05, max_iter=250, max_leaf_nodes=15, min_samples_leaf=60,
-        l2_regularization=5.0, random_state=0,
+        l2_regularization=5.0, random_state=args.random_state,
         monotonic_cst=[1 if f in ("payday_fit", "nudges") else 0 for f in names],
     ).fit(xc, yc)
-    optout = LogisticRegression(C=1.0, max_iter=1000).fit(xo, yo)
+    optout = LogisticRegression(max_iter=1000).fit(xo, yo)
 
     p, q = clear.predict_proba(vxc)[:, 1], optout.predict_proba(vxo)[:, 1]
     payday_only = np.clip(vxc[:, names.index("payday_fit")], 0.01, 0.99)

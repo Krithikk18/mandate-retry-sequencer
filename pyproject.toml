@@ -41,7 +41,7 @@ testpaths = ["tests"]
 # thing marked slow is tests/test_docs.py, which re-runs every experiment at
 # 20 seeds to check that the numbers written in README.md and CONTEXT.md still
 # reproduce - a release gate rather than an inner-loop test.
-#   pytest              the 267 fast tests
+#   pytest              the 327 fast tests
 #   pytest -m slow      the documented-numbers check (~10 min)
 #   pytest -m ""        everything
 addopts = "-q -m 'not slow'"

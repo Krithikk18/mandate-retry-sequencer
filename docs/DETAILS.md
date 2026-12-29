@@ -1,5 +1,12 @@
 # Mandate Retry Sequencer
 
+> **Read this first.** This page documents the original sequencer on its original
+> accounting, which did not count the notice, or the chance of an opt-out, behind
+> each automatic monthly debit. It also compares only with a schedule that cancels
+> after day 7. With notices counted, a one-line rule (retry on the 10th, then
+> hold) recovers more than the sequencer, and "60% fewer notifications" does not
+> hold. Current results are in [README.md](../README.md).
+
 Decides **when and whether** to retry a failed Indian recurring debit, instead
 of firing a fixed day-2/4/7 schedule at every failure. All six NACH/UPI failure
 classes are modelled behind a router that dispatches on the acquirer's return
@@ -292,7 +299,7 @@ construction error rather than a silent data problem:
 
 ```bash
 pip install -e ".[dev]"     # or: pip install numpy pandas pydantic pyarrow pytest
-pytest                      # 298 tests
+pytest                      # 327 tests
 python scripts/inspect_data.py --n 500 --seed 42 --save data/run_42
 python scripts/verify_docs.py   # every number in this file still reproduces
 ```

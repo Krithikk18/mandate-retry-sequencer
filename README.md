@@ -3,13 +3,15 @@
 A synthetic-data project that recovers failed recurring debits on Indian
 e-mandates within RBI and NPCI rules. **Status: in active development.**
 
-Three deciders share one interface, so they can be compared like for like:
+When a payment fails, two kinds of AI share the work:
 
-| | decides with | state |
-|---|---|---|
-| **sequencer** | hand-written formulas for payday, bank health and churn | complete; also the fallback |
-| **pattern model** | a model trained on this customer's and other customers' payment history | complete |
-| **AI agent** | a language model that calls read-only tools, then proposes an action | complete; **did not recover more than the pattern model** in a 40-failure test |
+| | job |
+|---|---|
+| **AI agent** | a language model that reads what customers write back, looks things up with tools, makes a plan and drafts a reply |
+| **pattern model** | trained on this customer's and other customers' payment history; picks the retry date when nobody has written back |
+
+Ordinary code enforces the rules, carries out the plans and has the last word.
+The original hand-written **sequencer** is still here for comparison.
 
 ## Results
 
@@ -34,25 +36,52 @@ one, carries its notice and its chance of an opt-out.
   That still reproduces, but the schedule is a weak opponent, because it cancels
   every mandate it fails to collect, and the monthly notices were not counted.
 
-Rupees come from a generated book, and cost parameters are declared estimates.
-None of this shows accuracy on real customers.
+**With the AI agent**: 8 more fresh books (seeds 2301-2308, 710 failures), where 40%
+of customers answer a message. Also run once after the agent was fixed.
 
-V1 against V2, including the AI agent's own results:
-[docs/COMPARISON.md](docs/COMPARISON.md).
+| | recovered | payments | customers who drifted away | debits announced after a "no" |
+|---|---|---|---|---|
+| pattern model alone | Rs 1,791,911 | 507 | 59 | 0, as it rarely asks |
+| keywords read the replies | Rs 1,826,601 | 527 | 50 | 6 |
+| **AI agent reads the replies** | **Rs 1,826,192** | 525 | 49 | **3** |
+
+- Reading replies recovers 1.9% more, because it fixes what no retry date can, such
+  as an expired card or a lost income.
+- **The language model earns no more money than simple keywords.** Its advantage is
+  hearing "no": on 248 unseen messages it respected 43 of 46 refusals, against 37.
+
+Rupees come from a generated book, and cost parameters and customer replies are
+declared assumptions. None of this shows accuracy on real customers.
+
+V1 against V2 in full: [docs/COMPARISON.md](docs/COMPARISON.md).
 
 ## How the agent works
 
-1. **Off switch**: a file or an environment variable, outside the agent.
-2. **Rules check**: ordinary code lists the allowed actions and dates.
-3. **The loop**: the model asks for a tool (payment history, similar customers,
-   bank health, date scores), our code runs it, and the answer goes back, until
-   the model proposes retry, nudge, wait, hold or a cancellation review.
-4. **Rules check again**: an illegal proposal is refused, never adjusted.
-5. **Fallback**: if the model is off, down, confused or refused, the sequencer
-   decides.
-6. **Audit record**: every tool call, score, proposal and reason is saved.
+```mermaid
+flowchart LR
+  A[Payment fails] --> B[Code writes to the customer]
+  B -->|they answer| C[AI reads it, uses tools, makes a plan, drafts a reply]
+  B -->|no answer| D[Pattern model picks a date]
+  C --> E{Rules check}
+  E -->|refused, with the reason| C
+  E -->|accepted| F[Code carries out the plan: retry, pause, card link, or a person]
+  D --> F
+```
 
-The agent can never cancel a mandate. It can only ask a person to consider it.
+- **It decides which tools to use**: a calendar, the customer's payment history,
+  or the pattern model's scores.
+- **It remembers.** "New card in 9 days" is read once. The code waits nine days
+  and then sends the card link.
+- **It corrects itself.** A refused plan goes back to the model with the reason.
+- **"Stop" always wins.** If a message seems to refuse the debit, no plan that
+  debits is accepted, whatever the model thinks.
+- **Its replies are checked** before use. They may not ask for an OTP or card
+  details, threaten, or promise money. Refusals and disputes get a standard reply.
+- **It can fail safely.** If the model is off or down, keywords read the message.
+  If they cannot, a person does.
+- **It can never cancel a mandate.** It can only ask a person to.
+
+Every tool call, plan, refusal and reply is saved for review.
 
 Start with [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a walkthrough, and see
 [docs/MODEL_CARD.md](docs/MODEL_CARD.md) for limits and the RBI mapping.
@@ -76,7 +105,7 @@ write-up says so.
 
 ## Next
 
-- Test the agent on more failures. Forty are too few to rank it.
+- A screen where a person can work through the cases the agent hands over.
 - Try Nemotron 3 Ultra, the intended model, once the account can use it. It
   currently returns "not found for account".
 
@@ -84,10 +113,11 @@ write-up says so.
 
 ```
 pip install -e ".[dev]"
-pytest                                   # 327 tests
+pytest                                   # 394 tests
 python scripts/train_patterns.py         # about a minute; needed once
-python scripts/run_benchmark.py --first-seed 2001 --patterns   # table above
-python scripts/run_agent.py --watch 3    # watch the loop, with a stand-in model
+python scripts/talk_to_agent.py          # you play the customer
+python scripts/run_conversation.py --watch 3   # simulated customers
+python scripts/run_benchmark.py --first-seed 2001 --patterns   # first table above
 python scripts/run_multiclass.py         # original headline table
 python scripts/verify_docs.py            # numbers in docs/DETAILS.md reproduce
 ```

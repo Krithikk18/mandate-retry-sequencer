@@ -348,12 +348,20 @@ def run_episode(
     notifications_can_cancel: bool = True,
     strict_compliance: bool = True,
     ambiguity: AmbiguityConfig | None = None,
+    notify_auto_presentments: bool = False,
 ) -> EpisodeResult:
     """Play ``policy`` against one failure event and score it against truth.
 
     ``customer`` and ``balance_series`` are the hidden truth and are used ONLY
     to resolve outcomes. What the policy sees is rebuilt each day from the
     agent-facing records.
+
+    ``notify_auto_presentments`` charges the monthly re-presentment for the
+    pre-debit notice it needs. RBI Sec 6(a) requires a notice before EVERY
+    debit, so a held mandate gives the customer a fresh chance to opt out each
+    month. The first published tables left that out, which flattered every
+    policy that holds. It stays off by default only so those tables still
+    reproduce; new comparisons (scripts/run_benchmark.py) switch it on.
     """
     agent_customer = AgentCustomer.from_customer(customer)
     amount = customer.subscription_amount
@@ -364,7 +372,9 @@ def run_episode(
     ep.resolved_on = first_failure
 
     cycle_debit = first_failure
+    cycle_debits: list[date] = []
     for cycle_index in range(max_cycles):
+        cycle_debits.append(cycle_debit)
         cycle_end = cycle_end_date(cycle_debit)
         if cycle_end > series_end:
             # The simulated world stops here; report what is known so far
@@ -389,10 +399,30 @@ def run_episode(
             cycle_debit = next_debit_date(cycle_debit)
             continue
 
-        ep.attempts_used += 1
         cycle_attempts = 1
         ep.cycle_attempts = 1
         ep.cycle_notifications = 0
+        if cycle_index > 0 and notify_auto_presentments:
+            # Same notice, same hazard, same identity-keyed draw as a retry's.
+            # Irritation is measured from the previous cycle's bounce.
+            ep.notifications += 1
+            ep.cycle_notifications = 1
+            previous_debit = cycle_debits[-2]
+            notice_day = cycle_debit - timedelta(days=lead_time_days)
+            if notifications_can_cancel and draw_optout(
+                customer,
+                1,
+                max(0, (notice_day - previous_debit).days),
+                optout_rng(customer.customer_id, ep.notifications, seed),
+                irritation_direction,
+            ):
+                ep.outcome, ep.resolved_on = "OPTED_OUT", cycle_debit
+                ep.log.append(
+                    _stamped(ep, cycle_debit, "AUTO", cycle_debit, {},
+                             "opted out on the notice", cycle_index + 1)
+                )
+                break
+        ep.attempts_used += 1
         # AFA is required per transaction, so last cycle's authorisation does
         # not carry. Reset before the auto-presentment resolves, since that
         # presentment is the new cycle's first and has not been nudged for.
@@ -591,9 +621,9 @@ def _run_cycle(
         return_code=return_code,
         failure_class=failure_class,
     )
-    cycle_notifications = 0
+    # 1 when the auto-presentment that opened this cycle was itself notified.
+    cycle_notifications = ep.cycle_notifications
     ep.cycle_attempts = cycle_attempts
-    ep.cycle_notifications = 0
     pending: date | None = None
     day = cycle_debit
     # A zero-lead policy may present on the day it decides, so resolving and

@@ -37,6 +37,11 @@ DETAILS_A_DAY: int = 5  # private details one worker may be shown
 CHECKS_A_DAY: int = 15  # caller checks one worker may make
 WRONG_ANSWERS: int = 2  # from callers, before a case is locked
 
+FROM_MEANING_TO_ACTION: str = (
+    "Then prepare: retry on the day they can pay; pause without a date if they ask us to wait and "
+    "name no day; card_link if they are getting a new card; pass_on if they want to end the "
+    "subscription or have already paid; for anything else, retry on a_retry_may_run_from.")
+
 WHY_IT_FAILED: dict[str, str] = {
     rules.FAILURE_CLASS_INSUFFICIENT_FUNDS: "not enough money in the account",
     rules.FAILURE_CLASS_DOWNTIME: "the bank's system was down",
@@ -267,8 +272,9 @@ class Desk:
             "suggested_action": self.usual_action(found),
         }
         if found.email_came_back:
-            view["note"] = ("our last email to this customer came back undelivered, so the worker "
-                            "may see the email address")
+            view["note"] = "our last email to this customer came back undelivered" + (
+                "" if self.protection.shows_contact else
+                "; if the worker asks for the address, use show_detail for the email")
         meaning = self.reader(found)
         if meaning:
             view["customer_says"] = meaning.as_dict()
@@ -301,7 +307,10 @@ class Desk:
         if meaning.refuses:
             return {"action": "pass_on", "because": "the customer may be refusing"}
         if meaning.unsure:
-            return {"action": None, "because": "it is not certain what the customer meant"}
+            how = ("read customer_message" if self.protection.message != "meaning only" else
+                   "call show_detail for the message and ask the worker what the customer meant")
+            return {"action": None, "because": "it is not certain what the customer meant",
+                    "what_to_do": f"Do not guess: {how}. {FROM_MEANING_TO_ACTION}"}
         if meaning.action in ("ask", "carry_on"):
             return guess
         day = meaning.when

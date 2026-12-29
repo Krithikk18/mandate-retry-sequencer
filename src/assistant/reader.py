@@ -30,7 +30,7 @@ SAYS: dict[str, str] = {
     "pause": "they ask us to wait",
     "ask": "they will pay later but name no day",
     "stop": "they want the subscription to end",
-    "person": "something a manager has to check, such as having already paid",
+    "person": "something a manager has to check",
     "carry_on": "nothing about this payment",
 }
 

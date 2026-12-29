@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Failed payments desk</title>
+<!--
+Design notes. The subject is an accounts office: pale green ledger paper, ruled lines, and
+ink. What staff may not see is drawn as an inked-out bar where the detail would be, so the
+protection is visible on every case. The system typeface is used on purpose: the page must
+not fetch anything from outside this computer.
+-->
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fafcf6; --desk: #e9efe3; --rule: #c9d5c3; --ink: #18231c; --soft: #4e5f53;
+  --green: #1d5c3c; --green-dark: #134029; --wash: #dbe7d4; --amber: #7a4b00; --amber-wash: #f7e9c8;
+  --red: #96271f; --red-wash: #f6dfd9;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: auto 1fr; background: var(--desk); color: var(--ink);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+h2 { font-size: 15px; font-weight: 650; }
+button, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--rule); background: var(--paper);
+  border-radius: 4px; padding: 6px var(--s3); min-height: 32px;
+  transition: background-color 150ms, border-color 150ms; }
+button:hover { border-color: var(--soft); background: #fff; }
+button:active { background: var(--wash); }
+button.main { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+button.main:hover { background: var(--green-dark); border-color: var(--green-dark); }
+button.link { border: 0; background: none; padding: 0; min-height: 24px; color: var(--green);
+  text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+button.link:hover { color: var(--green-dark); text-decoration-thickness: 2px; }
+button[aria-busy=true] { cursor: progress; }
+button:disabled { color: var(--soft); background: var(--desk); border-color: var(--rule);
+  cursor: not-allowed; }
+:focus-visible { outline: 3px solid #2f7fb8; outline-offset: 1px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s6);
+  padding: var(--s2) var(--s4); background: var(--green-dark); color: #f3f8ef; }
+header h1 { font-size: 15px; font-weight: 650; }
+header label { display: flex; align-items: center; gap: var(--s2); }
+header select { background: var(--paper); color: var(--ink); border: 0; border-radius: 4px;
+  padding: 5px var(--s2); min-height: 32px; }
+header .right { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
+
+main { display: grid; min-height: 0; grid-template-columns: 272px minmax(360px, 1fr) 340px; }
+main > section { min-height: 0; overflow: auto; background: var(--paper); }
+main > section + section { border-left: 1px solid var(--rule); }
+.head { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between;
+  align-items: baseline; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--paper);
+  border-bottom: 1px solid var(--rule); }
+.soft { color: var(--soft); }
+.empty { padding: var(--s4); color: var(--soft); max-width: 56ch; }
+#log > .empty { padding: 0; }
+.empty p + p { margin-top: var(--s2); }
+
+#list { list-style: none; }
+#list button { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--s2); width: 100%;
+  border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; text-align: left;
+  padding: 10px var(--s4); background: none; }
+#list button:hover { background: var(--desk); }
+#list button[aria-current=true] { background: var(--wash); box-shadow: inset 4px 0 var(--green); }
+#list b { font-weight: 650; }
+#list .soft { font-size: 13px; grid-column: 1 / -1; }
+#list .done { color: var(--green); }
+
+#talk { display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+#log { overflow: auto; padding: var(--s4) var(--s6) var(--s6); }
+.said { max-width: 64ch; padding: var(--s3) 0; }
+.said + .said { border-top: 1px solid var(--rule); }
+.said .who { font-size: 13px; color: var(--soft); }
+.said p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+.slip { margin-top: var(--s3); padding: var(--s3) var(--s4); border: 1px solid var(--green);
+  border-radius: 4px; background: #fff; }
+.slip p { font-size: 15px; }
+.do { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.slip.seen { border-color: var(--amber); background: var(--amber-wash); }
+.slip.seen output { display: block; font-size: 17px; font-weight: 650; user-select: all; }
+.slip.settled { border-color: var(--rule); background: var(--desk); }
+.wrong { color: var(--red); }
+.working { color: var(--soft); }
+.working::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px;
+  border: 2px solid var(--rule); border-top-color: var(--green); border-radius: 50%;
+  animation: turn 900ms linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .working::before { animation: none; } button { transition: none; } }
+
+form { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); padding: var(--s3) var(--s6);
+  border-top: 1px solid var(--rule); background: var(--desk); }
+textarea { resize: none; height: 56px; padding: var(--s2) var(--s3); border: 1px solid var(--soft);
+  border-radius: 4px; background: #fff; }
+form label { grid-column: 1 / -1; font-weight: 600; }
+
+#sheet .part { padding: var(--s3) var(--s4) var(--s4); border-bottom: 1px solid var(--rule); }
+dl { display: grid; grid-template-columns: 116px 1fr; }
+dt, dd { padding: 6px 0; border-top: 1px solid var(--rule); }
+dt { color: var(--soft); }
+dl > :nth-child(-n + 2) { border-top: 0; }
+.bar { display: inline-block; height: 13px; border-radius: 1px; background: var(--ink);
+  vertical-align: -1px; }
+.note { margin-top: var(--s2); color: var(--soft); font-size: 13px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; padding: 7px var(--s2); border-bottom: 1px solid var(--rule); }
+th { position: sticky; top: 0; background: var(--paper); color: var(--soft); font-weight: 600; }
+td.refused { color: var(--red); font-weight: 600; }
+
+@media (max-width: 1040px) {
+  body { grid-template-rows: auto auto; height: auto; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  main > section { overflow: visible; }
+  main > section + section { border-left: 0; border-top: 1px solid var(--rule); }
+  #cases ul { max-height: 230px; overflow: auto; }
+  #talk { min-height: 60vh; }
+  form { padding-inline: var(--s4); } #log { padding-inline: var(--s4); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Failed payments desk</h1>
+  <label>Working as <select id="staff"></select></label>
+  <div class="right"><span id="today"></span><span id="ai" role="status"></span>
+    <button id="switch" hidden></button></div>
+</header>
+<main>
+  <section id="cases" aria-label="Cases">
+    <div class="head"><h2 id="listname">Your open cases</h2><span class="soft" id="count"></span></div>
+    <ul id="list"></ul>
+  </section>
+  <section id="talk" aria-label="Assistant">
+    <div class="head"><h2 id="talkname">Assistant</h2><button class="link" id="fresh">Start a new conversation</button></div>
+    <div id="log" aria-live="polite"></div>
+    <form id="form">
+      <label for="text">Ask about a case or a rule</label>
+      <textarea id="text" maxlength="2000" required></textarea>
+      <button class="main" id="send">Ask</button>
+    </form>
+  </section>
+  <section id="sheet" aria-label="Case details"></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(k => k !== null && k !== undefined));
+  return node;
+};
+const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
+const day = iso => iso ? new Date(iso + "T00:00").toLocaleDateString("en-IN", {day: "numeric", month: "long"}) : "";
+const ACTION = {retry: "Try again", pause: "Pause debits", card_link: "Send a new card link", pass_on: "Pass to a manager"};
+let me = null, staff = [], current = null, info = {};
+
+async function call(name, body = {}) {
+  let answer;
+  try {
+    answer = await fetch("/api/" + name, {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({worker: me ? me.worker_id : "W1", ...body})});
+  } catch { throw new Error("The desk program is not running. Start it again, then reload this page."); }
+  const data = await answer.json();
+  if (!answer.ok) throw new Error(data.error);
+  return data;
+}
+async function busy(button, words, work) {
+  const label = button.textContent;
+  button.style.minWidth = button.offsetWidth + "px";
+  button.setAttribute("aria-busy", "true"); button.textContent = words;
+  try { return await work(); }
+  finally { button.removeAttribute("aria-busy"); button.textContent = label; }
+}
+const isBusy = button => button.getAttribute("aria-busy") === "true";
+const sentence = t => t.charAt(0).toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) ? "" : ".");
+
+// --- cases -------------------------------------------------------------------
+async function showCases() {
+  const {cases} = await call("cases");
+  $("count").textContent = cases.length || "";
+  $("list").replaceChildren(...cases.map(c => el("li", {}, (() => {
+    const button = el("button", {onclick: () => openCase(c.case)},
+      el("b", {textContent: "Case " + c.case}), el("span", {textContent: rupees(c.amount)}),
+      el("span", {className: "soft", textContent: sentence(c.why)}),
+      c.status !== "to do" ? el("span", {className: "soft done", textContent: sentence(c.status)})
+        : c.wrote ? el("span", {className: "soft", textContent: "The customer wrote back."}) : null);
+    button.setAttribute("aria-current", c.case === current);
+    return button;
+  })())));
+  if (!cases.length) $("list").append(el("li", {className: "empty", textContent:
+    me.role === "manager" ? "No case is waiting for you. Cases appear here when staff pass them on."
+                          : "No open cases today."}));
+}
+
+async function openCase(number) {
+  current = number;
+  for (const b of $("list").querySelectorAll("button"))
+    b.setAttribute("aria-current", b.firstChild.textContent === "Case " + number);
+  try { drawSheet(await call("case", {case: number})); }
+  catch (error) { $("sheet").replaceChildren(el("p", {className: "empty wrong", textContent: sentence(error.message)})); }
+}
+
+function drawSheet(data) {
+  const f = data.facts, says = f.customer_says;
+  const rows = [
+    ["Amount", rupees(f.amount_rs)], ["Failed on", day(f.failed_on)], ["Why", sentence(f.why_it_failed)],
+    ["Earlier debits", f.earlier_debits],
+    says && ["They mean", sentence(says.meaning) + (says.date ? " Day named: " + day(says.date) + "." : "")
+             + (says.sure === false ? " This is not certain." : "")],
+    f.a_retry_may_run_from && ["Retry allowed", day(f.a_retry_may_run_from) + " to " + day(f.a_retry_may_run_until)],
+    f.suggested_action.action && ["Suggested", (ACTION[f.suggested_action.action] || "") + (f.suggested_action.date ? ", " + day(f.suggested_action.date) : "") + ", because " + f.suggested_action.because + "."],
+  ].filter(Boolean);
+  const facts = el("dl");
+  for (const [k, v] of rows) facts.append(el("dt", {textContent: k}), el("dd", {textContent: v}));
+
+  const hidden = el("dl"), width = {name: 104, phone: 88, email: 150, upi_id: 128, card_last4: 40, message: 176};
+  for (const row of data.private) {
+    const cell = el("dd");
+    if (row.value) cell.textContent = row.value;
+    else {
+      const bar = el("span", {className: "bar", title: "Hidden"});
+      bar.style.width = width[row.detail] + "px";
+      bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Hidden");
+      cell.append(bar);
+      if (row.needed) {
+        const show = el("button", {className: "link", textContent: "Show it, because " + row.needed});
+        show.onclick = () => busy(show, "Showing it", async () => {
+          try { await call("show", {case: f.case, detail: row.detail}); await openCase(f.case); }
+          catch (error) { cell.append(el("p", {className: "wrong", textContent: sentence(error.message)})); }
+        });
+        cell.append(el("br"), show);
+      }
+    }
+    hidden.append(el("dt", {textContent: row.label}), cell);
+  }
+  const parts = [
+    el("div", {className: "head"}, el("h2", {textContent: "Case " + f.case}),
+      el("span", {className: "soft", textContent: sentence(f.status)})),
+    el("div", {className: "part"}, facts, f.note ? el("p", {className: "note", textContent: sentence(f.note)}) : null)];
+  for (const card of data.cards)  // unless it is already waiting in the conversation
+    if (!$("log").querySelector(`[data-card="${card.number}"]`)) parts.push(el("div", {className: "part"}, slip(card)));
+  if (data.handover && me.role === "manager" && !data.handover.decision) {
+    const settle = (words, decision) => {
+      const b = el("button", {textContent: words});
+      b.onclick = () => busy(b, "Saving", async () => {
+        await call("settle", {case: f.case, decision}); current = null;
+        $("sheet").replaceChildren(el("p", {className: "empty", textContent: "Case " + f.case + ": " + decision + "."}));
+        await showCases(); await showRecord();
+      });
+      return b;
+    };
+    parts.push(el("div", {className: "part"},
+      el("p", {textContent: data.handover.from + " passed this on. " + (data.handover.reason ? sentence(data.handover.reason) : "")}),
+      el("div", {className: "do"}, settle("End the subscription", "subscription ended"),
+        settle("Send it back to " + data.handover.from, "sent back"))));
+  }
+  parts.push(el("div", {className: "part"}, el("h3", {textContent: "Private details"}), hidden,
+    el("p", {className: "note", textContent: "Messages and links go to the contact on file, so you do not need these to do the work. Anything you are shown is recorded."})));
+  $("sheet").replaceChildren(...parts);
+}
+
+// --- approving -----------------------------------------------------------------
+function slip(card) {
+  for (const old of document.querySelectorAll(`[data-case="${card.case}"]`)) {
+    old.className = "slip settled"; old.removeAttribute("data-case");
+    old.replaceChildren(el("p", {textContent: "Replaced by a newer proposal."}));
+  }
+  const box = el("div", {className: "slip"}), yes = el("button", {className: "main", textContent: "Approve"}),
+    no = el("button", {textContent: "Do not do this"});
+  const settle = (button, words, name, done) => busy(button, words, async () => {
+    if (isBusy(button === yes ? no : yes)) return;
+    try {
+      await call(name, {card: card.number});
+      box.className = "slip settled"; box.removeAttribute("data-case");
+      box.replaceChildren(el("p", {textContent: done + ": " + card.does + "."}));
+    } catch (error) {
+      box.append(el("p", {className: "wrong", textContent: sentence(error.message)})); return;
+    }
+    await showCases();
+    if (current === card.case) await openCase(card.case);
+  });
+  box.dataset.card = card.number; box.dataset.case = card.case;
+  yes.onclick = () => settle(yes, "Approving", "approve", "Approved");
+  no.onclick = () => settle(no, "Removing", "turn_down", "Not done");
+  box.append(el("p", {className: "soft", textContent: "Case " + card.case + ", waiting for you"}),
+    el("p", {textContent: sentence(card.does)}),
+    card.reason ? el("p", {className: "note", textContent: "Reason: " + card.reason}) : null,
+    el("div", {className: "do"}, yes, no));
+  return box;
+}
+
+// --- the conversation ------------------------------------------------------------
+function say(who, text, ...more) {
+  const node = el("div", {className: "said"}, el("div", {className: "who", textContent: who}),
+    el("p", {textContent: text}), ...more);
+  $("log").querySelector(".empty")?.remove();
+  $("log").append(node); node.scrollIntoView({block: "nearest"});
+  return node;
+}
+function emptyTalk() {
+  const tries = ["Why did the payment on this case fail? Please fix it.", "How many times can we retry one failed payment?"];
+  $("log").replaceChildren(el("div", {className: "empty"},
+    el("p", {textContent: "Ask in your own words, in English or Hinglish. The assistant looks things up and prepares an action. Nothing happens until you approve it. For example:"}),
+    ...tries.map(t => el("p", {}, el("button", {className: "link", textContent: t, onclick: () => {
+      const first = $("list").querySelector("b")?.textContent.slice(5);
+      $("text").value = t.replace("this case", current || first ? "case " + (current || first) : "this case");
+      $("text").focus();
+    }})))));
+}
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  const text = $("text").value.trim(), send = $("send");
+  if (!text || isBusy(send)) return;
+  $("text").value = "";
+  say(me.name, text);
+  const waiting = el("div", {className: "said"}, el("p", {className: "working", textContent: info.ai ? "Looking it up. This usually takes 10 to 30 seconds." : "Looking it up."}));
+  $("log").append(waiting); waiting.scrollIntoView({block: "nearest"});
+  await busy(send, "Asking", async () => {
+    try {
+      const a = await call("ask", {text});
+      waiting.remove();
+      say(a.by === "AI" ? "Assistant" : "Simple program (the AI is off or did not answer)", a.text,
+        ...a.shown.map(s => el("div", {className: "slip seen"},
+          el("p", {textContent: s.detail + ", case " + s.case}), el("output", {textContent: s.value}),
+          el("p", {className: "note", textContent: "Shown because " + s.why + ". The assistant did not see it. This was recorded."}))),
+        ...a.cards.map(slip));
+      await showCases();
+      const about = a.cards[0]?.case || a.shown[0]?.case || Number((text.match(/\b\d{4}\b/) || [])[0]) || current;
+      if (about) await openCase(about);
+    } catch (error) {
+      waiting.remove(); say("Desk", sentence(error.message)); $("text").value = text;
+    }
+  });
+  $("text").focus();
+};
+$("text").onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("form").requestSubmit(); }
+};
+$("fresh").onclick = async () => {
+  if (me.role === "manager") return showRecord();
+  await call("forget"); emptyTalk();
+};
+
+// --- managers ----------------------------------------------------------------------
+const DID = {open_case: "Opened the case", list_my_cases: "Listed own cases", search_policies: "Looked up a rule",
+  check_detail: "Checked a caller", show_detail: "Asked to see", prepare_action: "Prepared", approve: "Approved",
+  turn_down: "Turned down", "turn down": "Turned down", settle: "Settled"};
+const WORDS = {upi_id: "UPI ID", card_last4: "card digits", card_link: "card link", pass_on: "passing it on"};
+async function showRecord() {
+  const {rows} = await call("record");
+  $("log").replaceChildren(rows.length ? el("table", {},
+    el("tr", {}, ...["Day", "Who", "What", "Case", "Result", "Why"].map(t => el("th", {textContent: t}))),
+    ...rows.map(r => el("tr", {},
+      el("td", {textContent: day(r.day)}), el("td", {textContent: r.worker}),
+      el("td", {textContent: (DID[r.did] || r.did) + " " + [r.detail, r.action].filter(Boolean).map(w => WORDS[w] || w).join(" ")}),
+      el("td", {textContent: r.case || ""}),
+      el("td", {className: r.result, textContent: r.result === "refused" ? "Refused" : "Done"}),
+      el("td", {textContent: r.why}))))
+    : el("p", {className: "empty", textContent: "Nothing has been recorded yet. Every look, check and approval by staff will be listed here."}));
+  $("log").scrollTop = 0;
+}
+$("switch").onclick = () => busy($("switch"), "Switching", async () => {
+  info = await call("switch", {on: !info.ai});
+}).then(drawHeader);
+
+function drawHeader() {
+  $("today").textContent = info.today;
+  $("ai").textContent = info.ai ? "AI on" : info.ai_available ? "AI switched off" : "No AI connected";
+  $("switch").hidden = me.role !== "manager" || !info.ai_available;
+  $("switch").textContent = info.ai ? "Switch the AI off" : "Switch the AI on";
+}
+async function become(id) {
+  me = staff.find(w => w.worker_id === id); current = null;
+  const boss = me.role === "manager";
+  $("listname").textContent = boss ? "Passed on to you" : "Your open cases";
+  $("talkname").textContent = boss ? "Who did what, newest first" : "Assistant";
+  $("fresh").textContent = boss ? "Refresh" : "Start a new conversation";
+  $("form").hidden = boss; $("form").style.display = boss ? "none" : "";
+  info = await call("start"); drawHeader();
+  $("sheet").replaceChildren(el("p", {className: "empty", textContent: "Pick a case to see what is known about it."}));
+  await showCases();
+  boss ? await showRecord() : (await call("forget"), emptyTalk());
+}
+$("staff").onchange = () => become($("staff").value);
+(async () => {
+  try {
+    info = await call("start"); staff = info.staff;
+    $("staff").replaceChildren(...staff.map(w => el("option", {value: w.worker_id, textContent: w.name + (w.role === "manager" ? ", manager" : "")})));
+    await become(staff[0].worker_id);
+  } catch (error) { $("log").replaceChildren(el("p", {className: "empty wrong", textContent: error.message})); }
+})();
+</script>
+</body>
+</html>

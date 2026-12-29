@@ -36,6 +36,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 generator = ["customer_messages.json"]
+assistant = ["staff_messages.json", "policy_documents/*.md", "screen.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

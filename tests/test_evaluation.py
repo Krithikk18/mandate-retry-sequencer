@@ -579,7 +579,8 @@ def _imported_modules(path: Path) -> set[str]:
 def test_no_agent_safe_policy_can_reach_the_oracle():
     """wasted_attempts and wrongly_cancelled are evaluation-only by
     construction: the truth is not importable from the policy path."""
-    forbidden = {"generator.oracle", "generator.balance", "evaluation.harness"}
+    forbidden = {"generator.oracle", "generator.balance", "generator.replies",
+                 "evaluation.harness"}
     for path in (SRC / "policy").glob("*.py"):
         if path.name == "oracle_policy.py":
             continue  # the one file allowed to cheat, and it says so loudly

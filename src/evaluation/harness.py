@@ -137,6 +137,7 @@ def evaluate(
     lead_time_days: int = 1,
     notifications_can_cancel: bool = True,
     strict_compliance: bool = True,
+    notify_auto_presentments: bool = False,
 ) -> PolicyReport:
     """Run ``policy`` over every failure event in ``dataset``."""
     # Class 6: score in the world the data was BUILT in. Derived from the
@@ -157,6 +158,7 @@ def evaluate(
             notifications_can_cancel=notifications_can_cancel,
             strict_compliance=strict_compliance,
             ambiguity=ambiguity,
+            notify_auto_presentments=notify_auto_presentments,
         )
         for event in dataset.failure_events
     ]
@@ -423,6 +425,7 @@ def compare(
     lead_time_days: int = 1,
     strict_compliance: bool = True,
     datasets: dict[int, Dataset] | None = None,
+    notify_auto_presentments: bool = False,
 ) -> ComparisonReport:
     """Run every policy on every seed and summarise.
 
@@ -456,6 +459,7 @@ def compare(
                 n_sims=n_sims,
                 lead_time_days=lead_time_days,
                 strict_compliance=strict_compliance,
+                notify_auto_presentments=notify_auto_presentments,
             )
             for p in bound
         }

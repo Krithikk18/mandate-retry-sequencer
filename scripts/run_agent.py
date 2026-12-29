@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -52,10 +53,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=100, help="failures to play")
     parser.add_argument("--watch", type=int, default=0, metavar="N")
     parser.add_argument("--hosted", action="store_true")
+    parser.add_argument("--model", default=None, help="another hosted model id")
     parser.add_argument("--audit", default="data/agent_audit.jsonl")
     args = parser.parse_args()
 
-    client = SavedAnswers(HostedClient()) if args.hosted else ScriptedClient()
+    client = SavedAnswers(HostedClient(args.model)) if args.hosted else ScriptedClient()
     print(f"model: {getattr(client, 'label', getattr(client, 'model', ''))}")
     totals: dict[str, Counter] = {}
     decided, why, tokens, reviews, shown, left, seed = (
@@ -67,11 +69,17 @@ def main() -> None:
         for policy in (DayOfMonthThenHold(10), SequencerPolicy.for_dataset(dataset),
                        PatternPolicy.for_dataset(dataset), agent):
             row = totals.setdefault(policy.name, Counter())
-            for event in events:
-                result = run_episode(
+            def play(event):
+                return run_episode(
                     policy, dataset.customer(event.customer_id), event,
                     dataset.balance_of(event.customer_id), dataset.payment_history,
                     seed=seed, notify_auto_presentments=True)
+
+            # Only the hosted agent spends its time waiting for replies.
+            at_once = 12 if args.hosted and policy is agent else 1
+            with ThreadPoolExecutor(at_once) as pool:
+                results = list(pool.map(play, events))
+            for result in results:
                 row["money"] += result.recovered_amount
                 row["recovered"] += result.recovered
                 row["optouts"] += result.outcome == "OPTED_OUT"

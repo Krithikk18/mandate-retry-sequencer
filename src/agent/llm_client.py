@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -52,7 +53,16 @@ class HostedClient:
         self.base_url = (base_url or os.environ.get("AGENT_BASE_URL", DEFAULT_BASE_URL)).rstrip("/")
         self.timeout_s, self.tries, self.min_gap_s = timeout_s, tries, min_gap_s
         self.max_tokens = max_tokens
-        self._last_call = 0.0
+        self._next_slot = 0.0
+        self._lock = threading.Lock()
+
+    def _take_turn(self) -> None:
+        """Space requests out, including when several threads share this client."""
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot)
+            self._next_slot = slot + self.min_gap_s
+        time.sleep(slot - now)
 
     def chat(self, messages: list[dict], tools: list[dict]) -> dict[str, Any]:
         key = os.environ.get(KEY_VARIABLE)
@@ -67,9 +77,9 @@ class HostedClient:
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         problem = "no attempt made"
         for attempt in range(self.tries):
-            pause = self.min_gap_s - (time.monotonic() - self._last_call)
-            time.sleep(max(0.0, pause) + (2.0**attempt if attempt else 0.0))
-            self._last_call = time.monotonic()
+            if attempt:
+                time.sleep(2.0**attempt)
+            self._take_turn()
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout_s) as reply:
                     data = json.load(reply)

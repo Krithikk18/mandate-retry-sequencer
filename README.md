@@ -1,43 +1,60 @@
 # Agentic AI Mandate Retry Sequencer
 
-An agentic AI system that autonomously recovers failed recurring debits on Indian
-e-mandates, within RBI and NPCI rules. **Status: in active development.**
+A synthetic-data project that recovers failed recurring debits on Indian
+e-mandates within RBI and NPCI rules. **Status: in active development.**
 
-Instead of firing a fixed day-2/4/7 schedule at every failure, an AI agent owns
-each failed mandate end to end. It perceives the acquirer return code and the
-customer's payment history, reasons about why the debit failed, plans by pricing
-every legal retry date in rupees, and acts: RETRY, NUDGE, WAIT, HOLD or CANCEL.
-Every decision is logged with its reasoning, so the agent's behaviour can be
-audited step by step.
+Three deciders share one interface, so they can be compared like for like:
+
+| | decides with | state |
+|---|---|---|
+| **sequencer** | hand-written formulas for payday, bank health and churn | complete; also the fallback |
+| **pattern model** | a model trained on this customer's and other customers' payment history | complete |
+| **AI agent** | a language model that calls read-only tools, then proposes an action | runs on two small hosted Nemotron models; **not yet measured against the pattern model** |
 
 ## Results
 
-20 seeds x 500 synthetic customers, scored against a ground-truth oracle.
+20 fresh simulated books (seeds 2001-2020, 500 customers each, 1,733 failures),
+run once after the model was fixed. Every debit, including the automatic monthly
+one, carries its notice and its chance of an opt-out.
 
-| | legacy fixed schedule | sequencer agent |
-|---|---|---|
-| money recovered | Rs 2,293,936 | **Rs 3,839,648** (+67.4%) |
-| recovery rate | 36.2% | **59.4%** |
-| pre-debit notifications | 4,091 | **1,633** |
-| opt-outs induced | 146 | **45** |
-| compliance breaches | 41 | **0** |
+| | recovered | rate | opt-outs | runs beating the day-10 rule |
+|---|---|---|---|---|
+| retry on days 2/4/7, then cancel | Rs 2,332,217 | 36.3% | 140 | 0 of 20 |
+| sequencer | Rs 4,172,801 | 58.7% | 91 | 3 of 20 |
+| **retry on the 10th, then hold** | Rs 4,563,682 | 65.9% | 140 | - |
+| **pattern model** | **Rs 4,730,271** | **67.1%** | 116 | 15 of 20 |
+| oracle (sees the future) | Rs 4,917,026 | 67.6% | 73 | 17 of 20 |
 
-The agent captures about 70% of the headroom between the legacy schedule and the
-oracle ceiling (69.0%). Rupees come from a generated book, not any merchant's
-revenue; cost parameters are declared estimates.
+- The rule to beat is one line long: retry once on the 10th, then hold. It beats
+  the original sequencer. The pattern model recovers 3.7% more than it, with 17%
+  fewer opt-outs.
+- The target set beforehand was 16 of 20 runs. The pattern model reached 15, so
+  **the target was missed by one**. The oracle itself manages 17.
+- Earlier versions of this page reported +67.4% over the day-2/4/7 schedule.
+  That still reproduces, but the schedule is a weak opponent, because it cancels
+  every mandate it fails to collect, and the monthly notices were not counted.
 
-## Agent architecture
+Rupees come from a generated book, and cost parameters are declared estimates.
+None of this shows accuracy on real customers.
 
-1. **Perceive**: reads the return code and the customer's attempt history.
-2. **Reason**: routes the failure to one of six classes and infers the hidden
-   cause: payday timing, bank health, OTP completion, or a posterior over causes
-   for ambiguous declines.
-3. **Plan**: scores every candidate date as
-   `P(clear) x amount - fees - P(bounce) x charge - P(opt-out) x LTV`
-4. **Act**: takes the highest-value action under hard compliance guardrails
-   (24h notice, 4-attempt cap, 00:00-07:00 window). Violations raise, never clamp.
-5. **Explain**: records the runners-up, the arithmetic and the checks behind
-   every decision.
+## How the agent works
+
+1. **Off switch**: a file or an environment variable, outside the agent.
+2. **Rules check**: ordinary code lists the allowed actions and dates.
+3. **The loop**: the model asks for a tool (payment history, similar customers,
+   bank health, date scores), our code runs it, and the answer goes back, until
+   the model proposes retry, nudge, wait, hold or a cancellation review.
+4. **Rules check again**: an illegal proposal is refused, never adjusted.
+5. **Fallback**: if the model is off, down, confused or refused, the sequencer
+   decides.
+6. **Audit record**: every tool call, score, proposal and reason is saved.
+
+The agent can never cancel a mandate. It can only ask a person to consider it.
+
+Start with [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a walkthrough, and see
+[docs/MODEL_CARD.md](docs/MODEL_CARD.md) for limits and the RBI mapping.
+
+The diagram shows the original sequencer:
 
 ![architecture](architecture.svg)
 
@@ -54,24 +71,26 @@ revenue; cost parameters are declared estimates.
 Claims that didn't survive scrutiny were withdrawn or downgraded, and the full
 write-up says so.
 
-## In development
+## Next
 
-- Continuous perceive-reason-act loop over live decline streams
-- LLM reasoning layer for free-text bank decline messages and merchant-facing explanations
-- Tool-using agent workflow: notifications, nudges and escalation as callable tools
-- Variance-aware churn pricing and a time-preference term for faster recovery
+- Measure whether the agent beats the pattern model it reads from. If it does
+  not, this page will say so.
+- Nemotron 3 Ultra, the intended model, currently returns "not found for
+  account" for the key in use.
 
 ## Try it
 
 ```
 pip install -e ".[dev]"
-pytest                                   # 298 tests
-python scripts/run_multiclass.py         # headline table
-python scripts/show_audit.py --customer CUST_0013 --seed 42
-python scripts/verify_docs.py            # every documented number reproduces
+pytest                                   # 327 tests
+python scripts/train_patterns.py         # about a minute; needed once
+python scripts/run_benchmark.py --first-seed 2001 --patterns   # table above
+python scripts/run_agent.py --watch 3    # watch the loop, with a stand-in model
+python scripts/run_multiclass.py         # original headline table
+python scripts/verify_docs.py            # numbers in docs/DETAILS.md reproduce
 ```
 
 ## More
 
-Full write-up, ablations, per-class results: [docs/DETAILS.md](docs/DETAILS.md)
+Original sequencer write-up, ablations, per-class results: [docs/DETAILS.md](docs/DETAILS.md)
 · Design notes and honesty items: [CONTEXT.md](CONTEXT.md)

@@ -1,7 +1,7 @@
 {
  "generated_by": "scripts/export_demo_snapshot.py",
  "command": "python scripts/export_demo_snapshot.py --seeds 8 --n 400 --out docs/demo_snapshot.json",
- "git_commit": "872c0a7",
+ "git_commit": "8617cdc",
  "schema_version": 1,
  "policy_order": [
   "legacy_fixed",

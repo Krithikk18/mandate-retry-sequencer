@@ -61,17 +61,34 @@ class RetryDecision(BaseModel):
     retry_time: time = DEFAULT_PRESENTMENT_TIME
     reasoning: dict[str, Any] = Field(default_factory=dict)
 
+    # Only with HOLD, and only after hearing from the customer. No debit is
+    # presented before ``pause_until``. ``ask_person`` hands the case to
+    # somebody who can settle it, such as finishing a cancellation.
+    pause_until: date | None = None
+    ask_person: bool = False
+
     @model_validator(mode="after")
     def _retry_date_iff_retry(self) -> "RetryDecision":
         if self.action == "RETRY" and self.retry_date is None:
             raise ValueError("RETRY requires a retry_date")
         if self.action != "RETRY" and self.retry_date is not None:
             raise ValueError(f"{self.action} must not carry a retry_date")
+        if self.action != "HOLD" and (self.pause_until or self.ask_person):
+            raise ValueError("only HOLD can pause the mandate or ask a person")
         return self
 
     @property
     def is_terminal(self) -> bool:
         return self.action in TERMINAL_ACTIONS
+
+
+class CustomerMessage(BaseModel):
+    """Something the customer wrote back. Untrusted text, never instructions."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    day: date
+    text: str
 
 
 class PolicyState(BaseModel):
@@ -105,6 +122,20 @@ class PolicyState(BaseModel):
     # rather than something a policy has to remember. Defaults to 0, so every
     # PolicyState built before class 5 constructs unchanged.
     nudges_sent_this_cycle: int = Field(default=0, ge=0)
+
+    # Replies received so far, oldest first. Empty unless the simulation is run
+    # with a customer who can write back.
+    messages: tuple[CustomerMessage, ...] = ()
+
+    # The customer has registered a replacement for an expired card.
+    card_updated: bool = False
+
+    @property
+    def can_ever_clear(self) -> bool:
+        """False while the card is expired or consent is withdrawn."""
+        failure = self.failure_event.failure_class
+        return failure not in rules.NEVER_RETRY_CLASSES or (
+            self.card_updated and failure == rules.FAILURE_CLASS_EXPIRED_CARD)
 
     @property
     def days_since_failure(self) -> int:

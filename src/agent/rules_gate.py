@@ -14,22 +14,30 @@ Where each limit comes from:
   against secondary reports, not the circular. Those describe the peak hours as
   10:00-13:00 and 17:00-21:30. The 00:00-07:00 window used here is narrower.
 * Two nudges a month and no automatic cancellation: this project's policy.
+
+The second half checks plans made after reading a customer's message, and the
+reply the AI wants to send. A customer may withdraw a mandate at any time, so a
+message that asks to stop always beats any plan to debit.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from datetime import date, time
+from datetime import date, time, timedelta
 from typing import Any
 
 from generator import rules
 from policy.base import DEFAULT_PRESENTMENT_TIME, PolicyState
 
+from .keyword_reader import ACTIONS, Plan, says_no
 from .otp_completion import MAX_NUDGES_PER_CYCLE
 
 # What the agent may propose. "review_cancel" asks a person; it never cancels.
 PROPOSALS: tuple[str, ...] = ("retry", "nudge", "wait", "hold", "review_cancel")
 MAX_WAIT_DAYS: int = 7
+MAX_PAUSE_DAYS: int = 183
+MAX_REPLY_LENGTH: int = 400
 
 
 @dataclass(frozen=True)
@@ -72,7 +80,7 @@ def allowed(state: PolicyState, at: time = DEFAULT_PRESENTMENT_TIME) -> Allowed:
         return Allowed((), None, None, 0, needs_auth)
     first = state.earliest_compliant_retry_date
     can_retry = (
-        state.failure_event.failure_class not in rules.NEVER_RETRY_CLASSES
+        state.can_ever_clear
         and state.attempts_remaining > 0
         and first <= state.cycle_end_date
         and rules.in_execution_window(at, state.customer.rail)
@@ -113,4 +121,72 @@ def violations(state: PolicyState, proposal: Proposal) -> list[str]:
             found.append("the retry date is outside this billing cycle")
     if proposal.action == "wait" and not 1 <= (proposal.wait_days or 0) <= MAX_WAIT_DAYS:
         found.append(f"wait_days must be 1 to {MAX_WAIT_DAYS}")
+    return found
+
+
+# --- after a customer writes back --------------------------------------------
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", text.lower()).split())
+
+
+def plan_problems(state: PolicyState, plan: Plan, message: str) -> list[str]:
+    """Everything wrong with a plan. Empty means it may be carried out."""
+    if consent_withdrawn(state):
+        return ["the customer withdrew consent, so nothing may be sent or debited"]
+    if plan.action not in ACTIONS:
+        return [f"unknown plan {plan.action!r}; choose one of {', '.join(ACTIONS)}"]
+    found = []
+    refused = says_no(message)
+    if refused and plan.action not in ("stop", "person"):
+        found.append("the message may be refusing this debit, so choose stop or person")
+    if plan.action != "carry_on" and (
+            not _plain(plan.customer_words) or _plain(plan.customer_words) not in _plain(message)):
+        found.append("customer_words must be copied exactly from the customer's message")
+    if plan.when is not None:
+        if plan.action not in ("retry", "send_link", "pause"):
+            found.append(f"{plan.action} does not take a date")
+        elif plan.when <= state.today:
+            found.append("the date must be after today, or left empty if it is ready now")
+        elif plan.when > state.today + timedelta(days=MAX_PAUSE_DAYS):
+            found.append(f"the date is more than {MAX_PAUSE_DAYS} days away")
+    if plan.action == "retry" and not state.can_ever_clear:
+        found.append("the card has expired, so no debit can clear until it is replaced")
+    if plan.action == "send_link" and state.can_ever_clear:
+        found.append("the card is not expired, so there is no link to send")
+    if plan.action == "ask" and state.nudges_sent_this_cycle >= MAX_NUDGES_PER_CYCLE:
+        found.append("no more messages may be sent this month")
+    return found
+
+
+_SECRETS = re.compile(
+    r"\b(share|send|tell|give|enter|provide|reply with|bata\w*|bhej\w*|de do)\b[^.!?]{0,40}"
+    r"\b(otp|pin|cvv|password|(card|account) (number|details))\b", re.I)
+_THREATS = re.compile(
+    r"\b(legal|police|court|lawyer|cibil|credit score|blacklist\w*|penalt\w+|recovery agent|"
+    r"consequences)\b", re.I)
+_TOO_SOON = re.compile(
+    r"\b(right (now|away)|immediately|instantly|today|abhi|turant|aaj)\b|"
+    r"\b(retry|try|debit|charge|process|attempt)\b[^.!?]{0,40}\bnow\b(?! that)", re.I)
+_PROMISES = re.compile(r"\b(refund|discount|waive\w*|free month|cashback|compensat\w+)\b", re.I)
+
+
+def reply_problems(text: str) -> list[str]:
+    """Why a message the AI wrote must not go out. Empty means it may."""
+    found = []
+    if not text.strip():
+        found.append("empty")
+    if len(text) > MAX_REPLY_LENGTH:
+        found.append("too long")
+    if _SECRETS.search(text):
+        found.append("asks for an OTP, PIN, password or card details")
+    if _THREATS.search(text):
+        found.append("sounds like a threat")
+    if _PROMISES.search(text):
+        found.append("promises money back or a discount")
+    if _TOO_SOON.search(text):
+        found.append("says a debit happens without a day's notice")
+    if re.search(r"https?://|www\.", text, re.I):
+        found.append("contains a web address")
     return found

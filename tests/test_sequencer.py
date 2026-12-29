@@ -137,6 +137,7 @@ def test_no_agent_module_imports_the_truth():
         "generator.balance",
         "generator.population",
         "generator.optout",
+        "generator.replies",
         "evaluation.harness",
         "policy.oracle_policy",
     }

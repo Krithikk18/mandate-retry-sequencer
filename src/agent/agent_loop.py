@@ -23,7 +23,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from policy.base import Policy, PolicyState, RetryDecision
 
@@ -92,7 +92,7 @@ def parse_proposal(arguments: dict[str, Any]) -> Proposal:
 def _append(path: Path, row: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as out:
-        out.write(json.dumps(row) + "\n")
+        out.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 @dataclass
@@ -113,6 +113,9 @@ class DecisionRecord:
     reasons: list[str] = field(default_factory=list)
     model: str = ""
     tokens: int = 0
+    customer_message: str = ""
+    reply: str = ""
+    reply_problems: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -126,8 +129,69 @@ class ReviewItem:
     status: str = "waiting for a person"
 
 
+def run_loop(
+    client: ChatClient,
+    instructions: str,
+    facts: dict[str, Any],
+    tools: list[dict],
+    run_tool: Callable[[str], dict[str, Any]],
+    finish: Callable[[dict[str, Any]], tuple[Any, str | None]],
+    record: DecisionRecord,
+    max_steps: int = MAX_STEPS,
+) -> Any:
+    """The agent loop itself. Returns whatever ``finish`` accepted.
+
+    The last tool in ``tools`` is the one that hands in the answer. ``finish``
+    reads it and returns (answer, problem). A problem goes back to the model as
+    that tool's result, so it can correct itself while it has steps left.
+    """
+    finishing = tools[-1]["function"]["name"]
+    messages: list[dict] = [
+        {"role": "system", "content": instructions},
+        {"role": "user", "content": json.dumps(facts, ensure_ascii=False)},
+    ]
+    for _ in range(max_steps):
+        if switched_off():
+            raise ModelUnavailable("switched off part-way through")
+        answer = client.chat(messages, tools)
+        message = answer["message"]
+        record.tokens += answer.get("tokens", 0)
+        calls = message.get("tool_calls") or []
+        messages.append({"role": "assistant", "content": message.get("content") or "",
+                         **({"tool_calls": calls} if calls else {})})
+        if not calls:
+            record.steps.append({"said": (message.get("content") or "")[:500]})
+            messages.append({"role": "user",
+                             "content": f"Use a tool, or call {finishing} to finish."})
+            continue
+        for call in calls:
+            try:
+                name = call["function"]["name"]
+                arguments = json.loads(call["function"].get("arguments") or "{}")
+                call_id = call["id"]
+            except (KeyError, TypeError, ValueError) as error:
+                raise BadProposal(f"unreadable tool call: {error}") from error
+            if name == finishing:
+                record.steps.append({"tool": name, "arguments": arguments})
+                accepted, problem = finish(arguments)
+                if problem is None:
+                    return accepted
+                result = {"refused": problem}
+                record.steps[-1]["refused"] = problem
+            else:
+                result = run_tool(name)
+                record.steps.append({"tool": name, "result": result})
+            messages.append({"role": "tool", "tool_call_id": call_id, "name": name,
+                             "content": json.dumps(result, ensure_ascii=False)})
+    raise BadProposal(f"no decision after {max_steps} steps")
+
+
 class AgentPolicy(Policy):
-    """The agent behind the same interface as every other policy."""
+    """The first agent: asks the model about every decision, dates included.
+
+    Kept because the measurement that retired it is worth reading. On dates it
+    only repeated the pattern model. ``case_agent.CaseAgent`` replaced it.
+    """
 
     requires_per_seed_binding = True
 
@@ -216,39 +280,11 @@ class AgentPolicy(Policy):
         return self._finish(state, record, "agent", decision)
 
     def _run_loop(self, state: PolicyState, record: DecisionRecord) -> Proposal:
-        messages: list[dict] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(describe(state))},
-        ]
-        for _ in range(self.max_steps):
-            if switched_off():
-                raise ModelUnavailable("switched off part-way through")
-            answer = self.client.chat(messages, TOOL_SPECS)
-            message = answer["message"]
-            record.tokens += answer.get("tokens", 0)
-            calls = message.get("tool_calls") or []
-            messages.append({"role": "assistant", "content": message.get("content") or "",
-                             **({"tool_calls": calls} if calls else {})})
-            if not calls:
-                record.steps.append({"said": (message.get("content") or "")[:500]})
-                messages.append({"role": "user",
-                                 "content": "Use a tool, or call submit_decision to finish."})
-                continue
-            for call in calls:
-                try:
-                    name = call["function"]["name"]
-                    arguments = json.loads(call["function"].get("arguments") or "{}")
-                    call_id = call["id"]
-                except (KeyError, TypeError, ValueError) as error:
-                    raise BadProposal(f"unreadable tool call: {error}") from error
-                if name == "submit_decision":
-                    record.steps.append({"tool": name, "arguments": arguments})
-                    return parse_proposal(arguments)
-                result = self.toolbox.run(name, state)
-                record.steps.append({"tool": name, "result": result})
-                messages.append({"role": "tool", "tool_call_id": call_id, "name": name,
-                                 "content": json.dumps(result)})
-        raise BadProposal(f"no decision after {self.max_steps} steps")
+        return run_loop(
+            self.client, SYSTEM_PROMPT, describe(state), TOOL_SPECS,
+            run_tool=lambda name: self.toolbox.run(name, state),
+            finish=lambda arguments: (parse_proposal(arguments), None),
+            record=record, max_steps=self.max_steps)
 
     # --- carrying it out -----------------------------------------------------
 

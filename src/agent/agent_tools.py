@@ -146,7 +146,7 @@ class Toolbox:
         }
 
     def score_options(self, state: PolicyState) -> dict[str, Any]:
-        if state.failure_event.failure_class in rules.NEVER_RETRY_CLASSES:
+        if not state.can_ever_clear:
             return {"dates": [], "highest_value_action": {
                 "action": "hold" if state.nudges_sent_this_cycle else "nudge"},
                 "note": "The card or credential has expired, so no debit can clear."}

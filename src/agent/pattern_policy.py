@@ -168,7 +168,7 @@ class PatternPolicy(Policy):
                 action="CANCEL",
                 reasoning={"policy": self.name, "rule": "customer withdrew consent"},
             )
-        if failure in rules.NEVER_RETRY_CLASSES:
+        if not state.can_ever_clear:
             first_day = state.today == state.failure_event.original_debit_date
             return RetryDecision(
                 action="NUDGE" if first_day and not state.nudges_sent_this_cycle else "HOLD",

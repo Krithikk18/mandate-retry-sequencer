@@ -4,7 +4,7 @@ The agent needs one thing from a model: given the conversation so far and the
 list of tools, return the next message. Anything with a ``chat`` method will do,
 so the provider can be swapped without touching the agent.
 
-HostedClient    any OpenAI-compatible API. Defaults to Nemotron 3 Ultra on
+HostedClient    any OpenAI-compatible API. Defaults to Nemotron 3 Nano on
                 NVIDIA's trial endpoint, whose terms rule out production use
                 and personal or payment data: SYNTHETIC CUSTOMERS ONLY.
 SavedAnswers    wraps a client and reuses earlier answers, so repeat runs cost
@@ -48,11 +48,12 @@ class HostedClient:
         tries: int = 3,
         min_gap_s: float = 1.6,  # under 40 requests a minute
         max_tokens: int = 2_000,
+        temperature: float = 0.0,
     ) -> None:
         self.model = model or os.environ.get("AGENT_MODEL", DEFAULT_MODEL)
         self.base_url = (base_url or os.environ.get("AGENT_BASE_URL", DEFAULT_BASE_URL)).rstrip("/")
         self.timeout_s, self.tries, self.min_gap_s = timeout_s, tries, min_gap_s
-        self.max_tokens = max_tokens
+        self.max_tokens, self.temperature = max_tokens, temperature
         self._next_slot = 0.0
         self._lock = threading.Lock()
 
@@ -69,8 +70,9 @@ class HostedClient:
         if not key:
             raise ModelUnavailable(f"{KEY_VARIABLE} is not set")
         body = json.dumps({
-            "model": self.model, "messages": messages, "tools": tools,
-            "tool_choice": "auto", "temperature": 0, "max_tokens": self.max_tokens,
+            "model": self.model, "messages": messages,
+            **({"tools": tools, "tool_choice": "auto"} if tools else {}),
+            "temperature": self.temperature, "max_tokens": self.max_tokens,
         }).encode()
         request = urllib.request.Request(
             f"{self.base_url}/chat/completions", data=body, method="POST",

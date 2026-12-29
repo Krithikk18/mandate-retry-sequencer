@@ -83,7 +83,8 @@ from generator.optout import (
 )
 from generator.ambiguous import AmbiguityConfig
 from generator.oracle import resolve_presentment
-from policy.base import Policy, PolicyState
+from generator.replies import CustomerVoice
+from policy.base import CustomerMessage, Policy, PolicyState
 
 from . import economics
 
@@ -168,6 +169,12 @@ class EpisodeResult:
     # fixed schedule cannot avoid these, because it never reads the return code
     # and so never discovers an authentication is outstanding.
     presentments_refused_for_afa: int = 0
+
+    # Only with a customer who can write back. An unwanted notice is a debit
+    # announced after the customer said to stop, or that they had already paid.
+    replies_received: int = 0
+    unwanted_notices: int = 0
+    sent_to_person: int = 0
 
     @property
     def recovered(self) -> bool:
@@ -333,6 +340,17 @@ class _Episode:
     log: list[DecisionLogEntry] = field(default_factory=list)
     retry_dates: list[date] = field(default_factory=list)
     history: list[AgentPaymentHistoryRecord] = field(default_factory=list)
+    messages: tuple[CustomerMessage, ...] = ()
+    unwanted_notices: int = 0
+    sent_to_person: int = 0
+    paused_until: date | None = None
+
+
+def _leaves_on_notice(ep: _Episode, voice: CustomerVoice | None, *draw) -> bool:
+    """Does the customer opt out on this notice? One who wants to leave always does."""
+    if voice is not None and voice.said_no:
+        ep.unwanted_notices += 1
+    return draw_optout(*draw) or (voice is not None and voice.wants_out)
 
 
 def run_episode(
@@ -348,13 +366,27 @@ def run_episode(
     notifications_can_cancel: bool = True,
     strict_compliance: bool = True,
     ambiguity: AmbiguityConfig | None = None,
+    notify_auto_presentments: bool = False,
+    voice: CustomerVoice | None = None,
 ) -> EpisodeResult:
     """Play ``policy`` against one failure event and score it against truth.
 
     ``customer`` and ``balance_series`` are the hidden truth and are used ONLY
     to resolve outcomes. What the policy sees is rebuilt each day from the
     agent-facing records.
+
+    ``notify_auto_presentments`` charges the monthly re-presentment for the
+    pre-debit notice it needs. RBI Sec 6(a) requires a notice before EVERY
+    debit, so a held mandate gives the customer a fresh chance to opt out each
+    month. The first published tables left that out, which flattered every
+    policy that holds. It stays off by default only so those tables still
+    reproduce; new comparisons (scripts/run_benchmark.py) switch it on.
+
+    ``voice`` lets the customer write back to a nudge, use a card-update link,
+    and return to work (see generator/replies.py). Without one, nothing changes.
     """
+    if voice is not None:
+        balance_series = voice.balance
     agent_customer = AgentCustomer.from_customer(customer)
     amount = customer.subscription_amount
     first_failure = failure_event.original_debit_date
@@ -364,7 +396,9 @@ def run_episode(
     ep.resolved_on = first_failure
 
     cycle_debit = first_failure
+    cycle_debits: list[date] = []
     for cycle_index in range(max_cycles):
+        cycle_debits.append(cycle_debit)
         cycle_end = cycle_end_date(cycle_debit)
         if cycle_end > series_end:
             # The simulated world stops here; report what is known so far
@@ -379,8 +413,10 @@ def run_episode(
         # month; billing is paused until the customer fixes it. Without this,
         # holding such a mandate would look more expensive than cancelling it
         # purely because of presentments a real merchant would never make.
-        dead_class = failure_event.failure_class in rules.NEVER_RETRY_CLASSES
-        if cycle_index > 0 and dead_class:
+        dead_class = failure_event.failure_class in rules.NEVER_RETRY_CLASSES and not (
+            voice is not None and voice.card_updated)
+        paused = ep.paused_until is not None and cycle_debit < ep.paused_until
+        if cycle_index > 0 and (dead_class or paused):
             ep.cycles_held += 1
             ep.resolved_on = cycle_end
             if draws_natural_attrition(customer.customer_id, cycle_index, seed):
@@ -389,10 +425,32 @@ def run_episode(
             cycle_debit = next_debit_date(cycle_debit)
             continue
 
-        ep.attempts_used += 1
         cycle_attempts = 1
         ep.cycle_attempts = 1
         ep.cycle_notifications = 0
+        if cycle_index > 0 and notify_auto_presentments:
+            # Same notice, same hazard, same identity-keyed draw as a retry's.
+            # Irritation is measured from the previous cycle's bounce.
+            ep.notifications += 1
+            ep.cycle_notifications = 1
+            previous_debit = cycle_debits[-2]
+            notice_day = cycle_debit - timedelta(days=lead_time_days)
+            if notifications_can_cancel and _leaves_on_notice(
+                ep,
+                voice,
+                customer,
+                1,
+                max(0, (notice_day - previous_debit).days),
+                optout_rng(customer.customer_id, ep.notifications, seed),
+                irritation_direction,
+            ):
+                ep.outcome, ep.resolved_on = "OPTED_OUT", cycle_debit
+                ep.log.append(
+                    _stamped(ep, cycle_debit, "AUTO", cycle_debit, {},
+                             "opted out on the notice", cycle_index + 1)
+                )
+                break
+        ep.attempts_used += 1
         # AFA is required per transaction, so last cycle's authorisation does
         # not carry. Reset before the auto-presentment resolves, since that
         # presentment is the new cycle's first and has not been nudged for.
@@ -401,7 +459,8 @@ def run_episode(
             ep.failed_presentments += 1
         else:
             cleared, code = _record_presentment(
-                ep, customer, cycle_debit, amount, balance_series, ambiguity
+                ep, voice.as_of(cycle_debit) if voice else customer,
+                cycle_debit, amount, balance_series, ambiguity
             )
             ep.log.append(
                 _stamped(ep,
@@ -440,6 +499,7 @@ def run_episode(
             return_code=failure_event.return_code,
             strict_compliance=strict_compliance,
             ambiguity=ambiguity,
+            voice=voice,
         )
         if terminal:
             break
@@ -501,6 +561,9 @@ def run_episode(
         goodwill_cost_paid=goodwill,
         otp_completions_from_nudges=ep.otp_completions_from_nudges,
         presentments_refused_for_afa=ep.afa_refused,
+        replies_received=len(ep.messages),
+        unwanted_notices=ep.unwanted_notices,
+        sent_to_person=ep.sent_to_person,
     )
 
 
@@ -557,6 +620,24 @@ def _record_presentment(
     return cleared, return_code
 
 
+def _person_settles(
+    ep: _Episode, voice: CustomerVoice | None, day: date, amount: float
+) -> bool:
+    """What a person finds when a case reaches them. True ends the episode.
+
+    A customer who wants to leave is let go, and a payment made another way is
+    matched. Anyone else was sent by mistake: nothing more happens this month.
+    """
+    if voice is None or not voice.said_no:
+        return False
+    ep.resolved_on = day
+    if voice.wants_out:
+        ep.outcome = "OPTED_OUT"
+    else:
+        ep.outcome, ep.recovered_amount = "RECOVERED", amount
+    return True
+
+
 def _run_cycle(
     *,
     policy: Policy,
@@ -577,6 +658,7 @@ def _run_cycle(
     return_code: str = rules.RETURN_CODE_INSUFFICIENT_FUNDS,
     strict_compliance: bool = True,
     ambiguity: AmbiguityConfig | None = None,
+    voice: CustomerVoice | None = None,
 ) -> bool:
     """Walk one billing cycle. Returns True if the episode ended inside it.
 
@@ -591,9 +673,9 @@ def _run_cycle(
         return_code=return_code,
         failure_class=failure_class,
     )
-    cycle_notifications = 0
+    # 1 when the auto-presentment that opened this cycle was itself notified.
+    cycle_notifications = ep.cycle_notifications
     ep.cycle_attempts = cycle_attempts
-    ep.cycle_notifications = 0
     pending: date | None = None
     day = cycle_debit
     # A zero-lead policy may present on the day it decides, so resolving and
@@ -622,7 +704,9 @@ def _run_cycle(
             # RBI Sec 6(c) does not exist: the debit is still announced, but the
             # message carries no opt-out. Not legal - it is the control arm for
             # pricing the regulation.
-            if notifications_can_cancel and draw_optout(
+            if notifications_can_cancel and _leaves_on_notice(
+                ep,
+                voice,
                 customer,
                 cycle_notifications,
                 days_since,
@@ -643,7 +727,8 @@ def _run_cycle(
             cycle_attempts += 1
             ep.cycle_attempts = cycle_attempts
             cleared, code = _record_presentment(
-                ep, customer, day, amount, balance_series, ambiguity
+                ep, voice.as_of(day) if voice else customer,
+                day, amount, balance_series, ambiguity
             )
             ep.log.append(
                 _stamped(ep,
@@ -659,6 +744,10 @@ def _run_cycle(
                 ep.outcome, ep.recovered_amount, ep.resolved_on = "RECOVERED", amount, day
                 return True
 
+        reply = voice.read_post(day) if voice else None
+        if reply is not None:
+            ep.messages += (CustomerMessage(day=day, text=reply),)
+
         if not resolved_today and pending is None:
             state = PolicyState(
                 customer=agent_customer,
@@ -669,6 +758,8 @@ def _run_cycle(
                 notifications_sent_this_cycle=cycle_notifications,
                 nudges_sent_this_cycle=ep.cycle_nudges,
                 cycle_end_date=cycle_end,
+                messages=ep.messages,
+                card_updated=voice is not None and voice.card_updated,
             )
             decision = policy.decide(state)
 
@@ -740,6 +831,15 @@ def _run_cycle(
             elif decision.action == "HOLD":
                 # Not terminal: the mandate is carried into the next cycle,
                 # and the carrying cost is charged by the caller.
+                ep.paused_until = decision.pause_until or ep.paused_until
+                if decision.ask_person:
+                    ep.sent_to_person += 1
+                    if _person_settles(ep, voice, day, amount):
+                        ep.log.append(
+                            _stamped(ep, day, "PERSON", None, decision.reasoning,
+                                     "settled by a person", cycle_index + 1)
+                        )
+                        return True
                 ep.log.append(
                     _stamped(ep,
                         day,
@@ -767,6 +867,8 @@ def _run_cycle(
                 # generator.afa doing the discriminating rather than a branch.
                 ep.nudges += 1
                 ep.cycle_nudges += 1
+                if voice is not None:
+                    voice.contacted(day)
                 ep.goodwill_cost += (
                     rules.NUDGE_GOODWILL_COST_FRACTION * agent_customer.annual_ltv
                 )

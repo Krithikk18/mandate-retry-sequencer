@@ -15,10 +15,13 @@ from .base import (
     RetryDecision,
 )
 from .legacy import LegacyFixedSchedule
+from .simple_rules import DayOfMonthThenHold, HoldOnly
 
 __all__ = [
     "Action",
     "DEFAULT_PRESENTMENT_TIME",
+    "DayOfMonthThenHold",
+    "HoldOnly",
     "LegacyFixedSchedule",
     "Policy",
     "PolicyState",

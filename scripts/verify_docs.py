@@ -1140,8 +1140,8 @@ CLAIMS: list[Claim] = [
       note="as an int, because the comparator is numeric"),
 
     # -------------------------------------------------- the suite's own size --
-    C("tests.count", R, "pytest                      # 298 tests",
-      "tests", "selected", 298, TOL_COUNT, unit="tests"),
+    C("tests.count", R, "pytest                      # 394 tests",
+      "tests", "selected", 394, TOL_COUNT, unit="tests"),
 
     # --------------------------------------------- the 20-seed dataset table --
     C("ds.failure_rate.mean", R,

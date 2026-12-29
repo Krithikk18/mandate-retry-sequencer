@@ -39,10 +39,11 @@ def verification():
     """Run every producer once and check every claim. Cached across the module."""
     import verify_docs
 
-    stamp = verify_docs.fingerprint()
     payloads = {}
     for name in sorted({claim.producer for claim in verify_docs.CLAIMS}):
         producer = verify_docs.PRODUCERS[name]
+        # The same stamp the script uses, so results it has just saved are reused.
+        stamp = verify_docs.fingerprint(producer)
         cached = verify_docs.load_cached(name, stamp)
         if cached is None:
             cached = producer.run()

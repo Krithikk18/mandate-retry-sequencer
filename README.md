@@ -1,43 +1,92 @@
 # Agentic AI Mandate Retry Sequencer
 
-An agentic AI system that autonomously recovers failed recurring debits on Indian
-e-mandates, within RBI and NPCI rules. **Status: in active development.**
+A synthetic-data project that recovers failed recurring debits on Indian
+e-mandates within RBI and NPCI rules. **Status: in active development.**
 
-Instead of firing a fixed day-2/4/7 schedule at every failure, an AI agent owns
-each failed mandate end to end. It perceives the acquirer return code and the
-customer's payment history, reasons about why the debit failed, plans by pricing
-every legal retry date in rupees, and acts: RETRY, NUDGE, WAIT, HOLD or CANCEL.
-Every decision is logged with its reasoning, so the agent's behaviour can be
-audited step by step.
+When a payment fails, two kinds of AI share the work:
+
+| | job |
+|---|---|
+| **AI agent** | a language model that reads what customers write back, looks things up with tools, makes a plan and drafts a reply |
+| **pattern model** | trained on this customer's and other customers' payment history; picks the retry date when nobody has written back |
+
+Ordinary code enforces the rules, carries out the plans and has the last word.
+The original hand-written **sequencer** is still here for comparison.
 
 ## Results
 
-20 seeds x 500 synthetic customers, scored against a ground-truth oracle.
+20 fresh simulated books (seeds 2001-2020, 500 customers each, 1,733 failures),
+run once after the model was fixed. Every debit, including the automatic monthly
+one, carries its notice and its chance of an opt-out.
 
-| | legacy fixed schedule | sequencer agent |
-|---|---|---|
-| money recovered | Rs 2,293,936 | **Rs 3,839,648** (+67.4%) |
-| recovery rate | 36.2% | **59.4%** |
-| pre-debit notifications | 4,091 | **1,633** |
-| opt-outs induced | 146 | **45** |
-| compliance breaches | 41 | **0** |
+| | recovered | rate | opt-outs | runs beating the day-10 rule |
+|---|---|---|---|---|
+| retry on days 2/4/7, then cancel | Rs 2,332,217 | 36.3% | 140 | 0 of 20 |
+| sequencer | Rs 4,172,801 | 58.7% | 91 | 3 of 20 |
+| **retry on the 10th, then hold** | Rs 4,563,682 | 65.9% | 140 | - |
+| **pattern model** | **Rs 4,730,271** | **67.1%** | 116 | 15 of 20 |
+| oracle (sees the future) | Rs 4,917,026 | 67.6% | 73 | 17 of 20 |
 
-The agent captures about 70% of the headroom between the legacy schedule and the
-oracle ceiling (69.0%). Rupees come from a generated book, not any merchant's
-revenue; cost parameters are declared estimates.
+- The rule to beat is one line long: retry once on the 10th, then hold. It beats
+  the original sequencer. The pattern model recovers 3.7% more than it, with 17%
+  fewer opt-outs.
+- The target set beforehand was 16 of 20 runs. The pattern model reached 15, so
+  **the target was missed by one**. The oracle itself manages 17.
+- Earlier versions of this page reported +67.4% over the day-2/4/7 schedule.
+  That still reproduces, but the schedule is a weak opponent, because it cancels
+  every mandate it fails to collect, and the monthly notices were not counted.
 
-## Agent architecture
+**With the AI agent**: 8 more fresh books (seeds 2301-2308, 710 failures), where 40%
+of customers answer a message. Also run once after the agent was fixed.
 
-1. **Perceive**: reads the return code and the customer's attempt history.
-2. **Reason**: routes the failure to one of six classes and infers the hidden
-   cause: payday timing, bank health, OTP completion, or a posterior over causes
-   for ambiguous declines.
-3. **Plan**: scores every candidate date as
-   `P(clear) x amount - fees - P(bounce) x charge - P(opt-out) x LTV`
-4. **Act**: takes the highest-value action under hard compliance guardrails
-   (24h notice, 4-attempt cap, 00:00-07:00 window). Violations raise, never clamp.
-5. **Explain**: records the runners-up, the arithmetic and the checks behind
-   every decision.
+| | recovered | payments | customers who drifted away | debits announced after a "no" |
+|---|---|---|---|---|
+| pattern model alone | Rs 1,791,911 | 507 | 59 | 0, as it rarely asks |
+| keywords read the replies | Rs 1,826,601 | 527 | 50 | 6 |
+| **AI agent reads the replies** | **Rs 1,826,192** | 525 | 49 | **3** |
+
+- Reading replies recovers 1.9% more, because it fixes what no retry date can, such
+  as an expired card or a lost income.
+- **The language model earns no more money than simple keywords.** Its advantage is
+  hearing "no": on 248 unseen messages it respected 43 of 46 refusals, against 37.
+
+Rupees come from a generated book, and cost parameters and customer replies are
+declared assumptions. None of this shows accuracy on real customers.
+
+V1 against V2 in full: [docs/COMPARISON.md](docs/COMPARISON.md).
+
+## How the agent works
+
+```mermaid
+flowchart LR
+  A[Payment fails] --> B[Code writes to the customer]
+  B -->|they answer| C[AI reads it, uses tools, makes a plan, drafts a reply]
+  B -->|no answer| D[Pattern model picks a date]
+  C --> E{Rules check}
+  E -->|refused, with the reason| C
+  E -->|accepted| F[Code carries out the plan: retry, pause, card link, or a person]
+  D --> F
+```
+
+- **It decides which tools to use**: a calendar, the customer's payment history,
+  or the pattern model's scores.
+- **It remembers.** "New card in 9 days" is read once. The code waits nine days
+  and then sends the card link.
+- **It corrects itself.** A refused plan goes back to the model with the reason.
+- **"Stop" always wins.** If a message seems to refuse the debit, no plan that
+  debits is accepted, whatever the model thinks.
+- **Its replies are checked** before use. They may not ask for an OTP or card
+  details, threaten, or promise money. Refusals and disputes get a standard reply.
+- **It can fail safely.** If the model is off or down, keywords read the message.
+  If they cannot, a person does.
+- **It can never cancel a mandate.** It can only ask a person to.
+
+Every tool call, plan, refusal and reply is saved for review.
+
+Start with [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a walkthrough, and see
+[docs/MODEL_CARD.md](docs/MODEL_CARD.md) for limits and the RBI mapping.
+
+The diagram shows the original sequencer:
 
 ![architecture](architecture.svg)
 
@@ -54,24 +103,26 @@ revenue; cost parameters are declared estimates.
 Claims that didn't survive scrutiny were withdrawn or downgraded, and the full
 write-up says so.
 
-## In development
+## Next
 
-- Continuous perceive-reason-act loop over live decline streams
-- LLM reasoning layer for free-text bank decline messages and merchant-facing explanations
-- Tool-using agent workflow: notifications, nudges and escalation as callable tools
-- Variance-aware churn pricing and a time-preference term for faster recovery
+- A screen where a person can work through the cases the agent hands over.
+- Try Nemotron 3 Ultra, the intended model, once the account can use it. It
+  currently returns "not found for account".
 
 ## Try it
 
 ```
 pip install -e ".[dev]"
-pytest                                   # 298 tests
-python scripts/run_multiclass.py         # headline table
-python scripts/show_audit.py --customer CUST_0013 --seed 42
-python scripts/verify_docs.py            # every documented number reproduces
+pytest                                   # 394 tests
+python scripts/train_patterns.py         # about a minute; needed once
+python scripts/talk_to_agent.py          # you play the customer
+python scripts/run_conversation.py --watch 3   # simulated customers
+python scripts/run_benchmark.py --first-seed 2001 --patterns   # first table above
+python scripts/run_multiclass.py         # original headline table
+python scripts/verify_docs.py            # numbers in docs/DETAILS.md reproduce
 ```
 
 ## More
 
-Full write-up, ablations, per-class results: [docs/DETAILS.md](docs/DETAILS.md)
+Original sequencer write-up, ablations, per-class results: [docs/DETAILS.md](docs/DETAILS.md)
 · Design notes and honesty items: [CONTEXT.md](CONTEXT.md)

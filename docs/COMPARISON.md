@@ -214,6 +214,6 @@ python scripts/run_benchmark.py --first-seed 2001 --patterns data/another.joblib
 Commands with `--hosted` need `NVIDIA_API_KEY`. Hosted models can answer differently
 from one day to the next, so those results may vary slightly.
 
-The tables about customers' replies were measured once, on commit `e4acbd7`, before
+The tables about customers' replies were measured once, on commit `4463636`, before
 the fixes they led to. The current code gives nearly the same: the agent recovers
 Rs 18,26,351 with 3 debits after a "no", and the keywords Rs 18,26,760 with 6.

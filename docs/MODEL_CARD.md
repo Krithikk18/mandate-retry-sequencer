@@ -31,10 +31,13 @@ of beating the day-10 rule in 16 of 20 runs was missed by one.
 ## AI agent
 
 The loop, rules gate, fallback and audit record are tested with scripted
-stand-ins. Two hosted models, Nemotron 3 Nano Omni 30B and Nemotron 3.5 Lightning
-30B, each completed two trial decisions. **That shows the connection works and
-says nothing about decision quality.** The planned model is Nemotron 3 Ultra on NVIDIA's
-trial service, whose terms rule out production use and personal or payment data.
+stand-ins. Two hosted models, Nemotron 3 Nano Omni 30B (the default) and Nemotron
+3.5 Lightning 30B, each ran 40 simulated failures. Neither broke a rule, and
+**neither recovered more money than the pattern model alone**. Forty failures are
+too few to rank them. See [COMPARISON.md](COMPARISON.md).
+
+Nemotron 3 Ultra is untested because the account cannot use it yet. NVIDIA's trial
+terms rule out production use and personal or payment data.
 
 ## Limits
 
@@ -71,5 +74,5 @@ Not settled:
 - The NPCI limits were read in news and law-firm summaries, not in the circular.
 - The e-mandate circular covers cards, prepaid instruments and UPI. Giving NACH
   debits the same notice is this project's own choice.
-- The fallback's reasons are technical and not yet written for customers.
-- The review queue lives in memory. The audit file is the lasting record.
+- Cancellation reviews are saved to a file. There is no screen for a person to
+  work through them yet.

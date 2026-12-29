@@ -51,7 +51,11 @@ sequencer, and the record says why.
 
 The pattern model already scores every date. The agent helps only if reading the
 history adds something those scores miss. `scripts/run_agent.py` plays both on
-the same failures. A tie means the agent adds cost and nothing else.
+the same failures. A tie means the agent adds cost and little else.
+
+So far it has not earned it. On 40 failures, Nemotron 3 Nano chose the top score
+164 times out of 166 and recovered slightly less money. See
+[COMPARISON.md](COMPARISON.md).
 
 ## Try it
 
@@ -65,5 +69,6 @@ intelligence and should tie exactly with the pattern model. To see a refusal,
 change `follow_the_scores` in `llm_client.py` to return today's date and run it
 again.
 
-With `NVIDIA_API_KEY` set, add `--hosted --limit 20` to use Nemotron. Create the
+With `NVIDIA_API_KEY` set, add `--hosted --limit 20` to use Nemotron 3 Nano, and
+`--model` to try another one. Create the
 file `data/AGENT_OFF` while it runs to see the off switch work.

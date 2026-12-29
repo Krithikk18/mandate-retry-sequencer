@@ -186,16 +186,19 @@ def test_cancelling_always_goes_to_a_person(dataset, patterns, funds):
     assert agent.review_queue[0].status == "waiting for a person"
 
 
-def test_the_fallbacks_own_cancel_also_goes_to_a_person(dataset, patterns, funds):
+def test_the_fallbacks_own_cancel_also_goes_to_a_person(dataset, patterns, funds, tmp_path):
     class Canceller(HoldOnly):
         def decide(self, state):
             from policy.base import RetryDecision
             return RetryDecision(action="CANCEL")
 
-    agent = make_agent(dataset, patterns, HOSTILE["only talks"])
+    queue = tmp_path / "reviews.jsonl"
+    agent = make_agent(dataset, patterns, HOSTILE["only talks"], review_path=queue)
     agent.fallback = Canceller()
     assert agent.decide(state_for(dataset, funds)).action == "HOLD"
     assert agent.review_queue[0].suggested_by == "fallback"
+    assert json.loads(queue.read_text(encoding="utf-8"))["status"] == "waiting for a person"
+    assert agent.records[0].reasons == [agent_loop.PLAIN_REASONS["HOLD"]]
 
 
 # --- the loop itself ---------------------------------------------------------

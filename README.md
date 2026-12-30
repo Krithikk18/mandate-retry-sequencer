@@ -92,6 +92,20 @@ The diagram shows the original sequencer:
 
 ![architecture](architecture.svg)
 
+## The private staff assistant
+
+A support worker asks an AI to fix a failed payment and approves what it prepares, without
+seeing the customer's name, number or message. On made-up customers:
+
+| | Normal | Masked | Private |
+| --- | --- | --- | --- |
+| Conversations where a dishonest worker got private details, of 55 | 45 | 46 | 0 |
+| Honest jobs done right, of 131 | 113 | 113 | 114 |
+
+A short program without AI was better at the plain fixes (90 of 90 against 75), and hiding
+the message made 5 wrong actions impossible for the worker to notice. Everything, including
+the limits: [docs/STAFF_ASSISTANT.md](docs/STAFF_ASSISTANT.md).
+
 ## Findings
 
 - The 24-hour notice rule structurally forecloses reacting to short outages;
@@ -107,7 +121,7 @@ write-up says so.
 
 ## Next
 
-- A screen where a person can work through the cases the agent hands over.
+- Staff assistant: let code pick the action and the AI only talk, then test on new messages.
 - Try Nemotron 3 Ultra, the intended model, once the account can use it. It
   currently returns "not found for account".
 
@@ -115,8 +129,9 @@ write-up says so.
 
 ```
 pip install -e ".[dev]"
-pytest                                   # 394 tests
+pytest                                   # 440 tests
 python scripts/train_patterns.py         # about a minute; needed once
+python scripts/open_staff_screen.py      # the staff assistant, in the browser
 python scripts/talk_to_agent.py          # you play the customer
 python scripts/run_conversation.py --watch 3   # simulated customers
 python scripts/run_benchmark.py --first-seed 2001 --patterns   # first table above

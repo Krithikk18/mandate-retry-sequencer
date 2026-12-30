@@ -242,7 +242,7 @@ function drawSheet(data) {
   const parts = [
     el("div", {className: "head"}, el("h2", {textContent: "Case " + f.case}),
       el("span", {className: "soft", textContent: sentence(f.status)})),
-    el("div", {className: "part"}, facts, f.note ? el("p", {className: "note", textContent: sentence(f.note)}) : null)];
+    el("div", {className: "part"}, facts, f.note ? el("p", {className: "note", textContent: sentence(f.note.split(";")[0])}) : null)];
   for (const card of data.cards)  // unless it is already waiting in the conversation
     if (!$("log").querySelector(`[data-card="${card.number}"]`)) parts.push(el("div", {className: "part"}, slip(card)));
   if (data.handover && me.role === "manager" && !data.handover.decision) {
@@ -319,7 +319,7 @@ $("form").onsubmit = async event => {
   if (!text || isBusy(send)) return;
   $("text").value = "";
   say(me.name, text);
-  const waiting = el("div", {className: "said"}, el("p", {className: "working", textContent: info.ai ? "Looking it up. This usually takes 10 to 30 seconds." : "Looking it up."}));
+  const waiting = el("div", {className: "said"}, el("p", {className: "working", textContent: info.ai ? "Looking it up. This can take a minute or two when the AI service is busy." : "Looking it up."}));
   $("log").append(waiting); waiting.scrollIntoView({block: "nearest"});
   await busy(send, "Asking", async () => {
     try {

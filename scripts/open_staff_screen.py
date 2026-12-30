@@ -39,7 +39,8 @@ def main() -> None:
     company = make_company(seed=2901, n_customers=1_000, split="practice", write_back=0.6)
     client = None
     if not args.no_ai and os.environ.get("NVIDIA_API_KEY"):
-        client = HostedClient()
+        # A person is waiting: give up on a stuck request early, and let the simple program answer.
+        client = HostedClient(timeout_s=30, tries=2)
     elif not args.no_ai:
         print("NVIDIA_API_KEY is not set, so the simple program answers instead of the AI.")
     reader = MessageReader(CaseAgent.for_dataset(company.dataset, client) if client else None)
